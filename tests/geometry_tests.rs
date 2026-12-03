@@ -362,11 +362,11 @@ fn test_alignment_result_properties() {
     let (_, result) = structure.align_to(&structure).unwrap();
 
     // For self-alignment, rotation should be identity matrix
-    for i in 0..3 {
-        for j in 0..3 {
+    for (i, row) in result.rotation.iter().enumerate() {
+        for (j, &value) in row.iter().enumerate() {
             let expected = if i == j { 1.0 } else { 0.0 };
             assert!(
-                (result.rotation[i][j] - expected).abs() < 1e-6,
+                (value - expected).abs() < 1e-6,
                 "Identity rotation expected at [{},{}]",
                 i,
                 j
