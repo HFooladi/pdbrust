@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/HFooladi/pdbrust/main/assets/pdbrust_banner.png" alt="pdbrust: parsing and analysis of PDB and mmCIF protein structures, in Rust and Python" width="100%">
+</p>
+
 [![Crates.io](https://img.shields.io/crates/v/pdbrust.svg)](https://crates.io/crates/pdbrust)
 [![PyPI](https://img.shields.io/pypi/v/pdbrust.svg)](https://pypi.org/project/pdbrust/)
 [![Documentation](https://docs.rs/pdbrust/badge.svg)](https://docs.rs/pdbrust)
