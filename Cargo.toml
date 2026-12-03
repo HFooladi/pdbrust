@@ -25,9 +25,10 @@ categories = [
     "data-structures",
 ]
 readme = "README.md"
+# Images are shown from GitHub URLs; keep them out of the published crate.
+exclude = ["assets/"]
 
 [dependencies]
-thiserror = "1.0"
 rayon = { version = "1.8", optional = true }
 nalgebra = { version = "0.32", optional = true }
 itertools = "0.12"
