@@ -26,7 +26,7 @@ categories = [
 ]
 readme = "README.md"
 # Images are shown from GitHub URLs; keep them out of the published crate.
-exclude = ["assets/"]
+exclude = ["assets/", "validation/"]
 
 [dependencies]
 rayon = { version = "1.8", optional = true }
