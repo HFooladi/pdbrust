@@ -166,6 +166,78 @@ fn test_dssp_1ubq_matches_mkdssp_three_state() {
     assert_eq!(three_state(&protein_codes(&structure)), three_state(mkdssp));
 }
 
+/// All nine codes, including polyproline (P), agree with mkdssp on 1UBQ.
+#[test]
+fn test_dssp_1ubq_matches_mkdssp_all_codes() {
+    let mkdssp = "CEEEEEETTSCEEEEECCTTSBHHHHHHHHHHHHCCCGGGEEEEETTEEPPTTSBTGGGTPPTTCEEEEEECCSCC";
+    let structure = parse_pdb_file(get_test_file("1UBQ.pdb")).unwrap();
+    assert_eq!(structure.secondary_structure_string(), mkdssp);
+}
+
+/// Water and ligands are not residues of a peptide chain: they get no
+/// assignment and do not count towards the helix, sheet and coil fractions.
+#[test]
+fn test_dssp_skips_water_and_ligands() {
+    let structure = parse_pdb_file(get_test_file("1HSG.pdb")).unwrap();
+    let ss = structure.assign_secondary_structure();
+
+    assert_eq!(ss.len(), 198); // 2 x 99 residues
+    assert!(
+        ss.residue_assignments
+            .iter()
+            .all(|r| r.residue_name != "HOH" && r.residue_name != "MK1")
+    );
+    // mkdssp: 106 strand residues of 198.
+    assert!((ss.sheet_fraction - 106.0 / 198.0).abs() < 1e-9);
+}
+
+/// Only the first model of an ensemble is assigned.
+#[test]
+fn test_dssp_uses_first_model_of_an_ensemble() {
+    let ensemble = parse_pdb_file(get_test_file("1L2Y.pdb")).unwrap();
+    assert!(ensemble.models.len() > 1);
+
+    let mut first = ensemble.clone();
+    first.atoms = ensemble.models[0].atoms.clone();
+    first.models.clear();
+
+    assert_eq!(ensemble.assign_secondary_structure().len(), 20);
+    assert_eq!(
+        ensemble.secondary_structure_string(),
+        first.secondary_structure_string()
+    );
+}
+
+/// Hydrogens in the file do not change the result: the amide hydrogen is
+/// always placed as mkdssp places it.
+#[test]
+fn test_dssp_ignores_hydrogens_in_the_file() {
+    let with_h = parse_pdb_file(get_test_file("1L2Y.pdb")).unwrap();
+    let mut without_h = with_h.clone();
+    without_h.atoms.retain(|a| a.element.trim() != "H");
+    without_h.models.clear();
+    assert!(without_h.atoms.len() < with_h.atoms.len());
+
+    assert_eq!(
+        with_h.secondary_structure_string(),
+        without_h.secondary_structure_string()
+    );
+}
+
+/// Residue order follows the file, not the residue numbers.
+#[test]
+fn test_dssp_keeps_file_order_when_numbers_do_not_increase() {
+    let structure = parse_pdb_file(get_test_file("1UBQ.pdb")).unwrap();
+    let expected = structure.secondary_structure_string();
+
+    // Renumber so that the numbers decrease along the chain.
+    let mut renumbered = structure.clone();
+    for atom in &mut renumbered.atoms {
+        atom.residue_seq = 1000 - atom.residue_seq;
+    }
+    assert_eq!(renumbered.secondary_structure_string(), expected);
+}
+
 #[test]
 fn test_ss_string_length_matches_residues() {
     let path = get_test_file("1UBQ.pdb");

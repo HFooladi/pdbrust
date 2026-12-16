@@ -390,10 +390,8 @@ impl PdbStructure {
                     None
                 };
 
-                // Convert phi and psi to standard biochemistry convention (IUPAC)
-                // The internal DSSP calculation uses an opposite sign convention
-                let phi_std = dihedral.phi.map(|p| -p);
-                let psi_std = dihedral.psi.map(|p| -p);
+                let phi_std = dihedral.phi;
+                let psi_std = dihedral.psi;
 
                 let region = match (phi_std, psi_std) {
                     (Some(phi), Some(psi)) => {

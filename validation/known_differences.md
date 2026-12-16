@@ -34,3 +34,28 @@ None yet.
 ### Not yet compared
 
 The ATOM/HETATM flag, metadata (title, resolution, unit cell), connectivity, and secondary-structure records.
+
+## Secondary structure vs mkdssp 4.6.1 (manifest `dssp_v1`)
+
+### Fixed
+
+Baseline `results/author-ids-default/dssp.csv`: 97.48% agreement on all codes and 99.66% on three states over
+493,214 residues; NMR entries 75.36% and 86.88%; no polyproline (P) assigned; 125,114 water and ligand residues
+assigned coil. After the fixes (`results/fix-dssp-parity`): 99.92% and 99.94%, NMR 99.93% and 99.95%, and 64
+residues assigned by pdbrust only. Causes: water and ligands treated as residues, all models merged, inverted
+dihedral sign, hydrogens from the file used in place of mkdssp's placement, and H-bonds skipped between residues
+adjacent in the list across a chain boundary.
+
+### Open
+
+- **Isolated bridges (B)** agree less well than the other codes (97.1%): of 5,735 residues mkdssp calls B,
+  pdbrust calls 66 T, 49 C and 40 S. Not yet investigated.
+- **64 residues** are assigned by pdbrust and not by mkdssp. mkdssp leaves out residues with an incomplete
+  backbone; pdbrust keeps a residue that has a C-alpha and gives it C.
+- One entry (2CMP, 56 residues) is below 95% three-state agreement. Not yet investigated.
+
+### Not compared
+
+- 4 of 600 entries make mkdssp 4.6.1 stop with an error while reading the mmCIF file (2VUF, 3LG3, 5NL2, 8YX0),
+  and 47 have no protein residues.
+- Accessibility, bridge partners, sheet labels and H-bond energies.

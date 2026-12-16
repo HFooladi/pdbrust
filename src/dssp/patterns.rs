@@ -301,10 +301,8 @@ pub fn detect_bends(residues: &[BackboneAtoms]) -> Vec<bool> {
     }
 
     for i in 2..(n - 2) {
-        // Check chain continuity
-        if residues[i - 2].chain_id != residues[i].chain_id
-            || residues[i].chain_id != residues[i + 2].chain_id
-        {
+        // No bend across a chain break, as in mkdssp.
+        if !no_chain_break(residues, i - 2, i + 2) {
             continue;
         }
 
@@ -359,9 +357,11 @@ pub fn detect_bends(residues: &[BackboneAtoms]) -> Vec<bool> {
 /// PPII helix is assigned to coil residues with:
 /// - φ ≈ -75° ± 29°
 /// - ψ ≈ +145° ± 29°
-/// - At least 2 consecutive residues meeting these criteria
+/// - At least 3 consecutive residues meeting these criteria, whatever their
+///   current assignment
 ///
-/// Returns indices of residues that should be assigned to PPII.
+/// Returns the residues in such stretches. As in mkdssp, the caller assigns
+/// PPII only to those that are still coil.
 #[allow(clippy::needless_range_loop)]
 pub fn detect_ppii_regions(
     dihedrals: &[BackboneDihedrals],
@@ -374,12 +374,8 @@ pub fn detect_ppii_regions(
         return ppii;
     }
 
-    // Find consecutive PPII-like residues that are currently coil
-    let ppii_like: Vec<bool> = dihedrals
-        .iter()
-        .zip(current_assignments.iter())
-        .map(|(d, &ss)| d.is_ppii_like() && ss == SecondaryStructure::Coil)
-        .collect();
+    let _ = current_assignments;
+    let ppii_like: Vec<bool> = dihedrals.iter().map(|d| d.is_ppii_like()).collect();
 
     // Find stretches of consecutive PPII-like residues
     let mut start = 0;

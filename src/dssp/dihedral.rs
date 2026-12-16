@@ -6,10 +6,10 @@
 //! PPII helix detection criteria (DSSP 4):
 //! - φ = -75° ± 29°
 //! - ψ = +145° ± 29°
-//! - At least 2 consecutive residues matching these criteria
-//! - Residues must be in coil conformation (not assigned to other SS types)
+//! - At least 3 consecutive residues matching these criteria (mkdssp's default)
+//! - Only residues still in coil conformation are assigned
 
-use super::hbond::BackboneAtoms;
+use super::hbond::{BackboneAtoms, residues_linked};
 use std::f64::consts::PI;
 
 /// PPII φ angle center (degrees).
@@ -22,7 +22,7 @@ pub const PPII_PSI_CENTER: f64 = 145.0;
 pub const PPII_ANGLE_TOLERANCE: f64 = 29.0;
 
 /// Minimum consecutive residues for PPII helix assignment.
-pub const PPII_MIN_CONSECUTIVE: usize = 2;
+pub const PPII_MIN_CONSECUTIVE: usize = 3;
 
 /// Backbone dihedral angles for a single residue.
 #[derive(Debug, Clone, Default)]
@@ -90,7 +90,9 @@ pub fn calculate_dihedral(p1: &[f64; 3], p2: &[f64; 3], p3: &[f64; 3], p4: &[f64
     let x = dot_product(&n1, &n2);
     let y = dot_product(&m1, &n2);
 
-    let angle_rad = y.atan2(x);
+    // IUPAC sign: positive when the far bond is rotated clockwise, looking
+    // from p2 to p3. Helices have negative phi.
+    let angle_rad = (-y).atan2(x);
     angle_rad * 180.0 / PI
 }
 
@@ -165,24 +167,15 @@ pub fn calculate_all_dihedrals(residues: &[BackboneAtoms]) -> Vec<BackboneDihedr
 
     for i in 0..n {
         // Calculate φ (requires previous residue)
-        if i > 0 && residues[i].chain_id == residues[i - 1].chain_id {
-            // Check for sequence continuity
-            let seq_diff = residues[i].residue_seq - residues[i - 1].residue_seq;
-            if seq_diff == 1 || (seq_diff == 0 && residues[i].ins_code != residues[i - 1].ins_code)
-            {
-                dihedrals[i].phi = calculate_phi(&residues[i - 1], &residues[i]);
-                dihedrals[i].omega = calculate_omega(&residues[i - 1], &residues[i]);
-            }
+        // Residues must be peptide-bonded; residue numbers may have gaps.
+        if i > 0 && residues_linked(residues, i - 1) {
+            dihedrals[i].phi = calculate_phi(&residues[i - 1], &residues[i]);
+            dihedrals[i].omega = calculate_omega(&residues[i - 1], &residues[i]);
         }
 
         // Calculate ψ (requires next residue)
-        if i + 1 < n && residues[i].chain_id == residues[i + 1].chain_id {
-            // Check for sequence continuity
-            let seq_diff = residues[i + 1].residue_seq - residues[i].residue_seq;
-            if seq_diff == 1 || (seq_diff == 0 && residues[i + 1].ins_code != residues[i].ins_code)
-            {
-                dihedrals[i].psi = calculate_psi(&residues[i], &residues[i + 1]);
-            }
+        if i + 1 < n && residues_linked(residues, i) {
+            dihedrals[i].psi = calculate_psi(&residues[i], &residues[i + 1]);
         }
     }
 
@@ -249,6 +242,18 @@ mod tests {
         let dihedral = calculate_dihedral(&p1, &p2, &p3, &p4);
         // Should be approximately 90 degrees
         assert!((dihedral.abs() - 90.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn test_dihedral_sign_follows_iupac() {
+        // Looking from p2 to p3, p4 is 90 degrees clockwise from p1.
+        let p1 = [1.0, 0.0, 0.0];
+        let p2 = [0.0, 0.0, 0.0];
+        let p3 = [0.0, 0.0, 1.0];
+        let p4 = [0.0, 1.0, 1.0];
+        assert!((calculate_dihedral(&p1, &p2, &p3, &p4) - 90.0).abs() < 1e-9);
+        let p4 = [0.0, -1.0, 1.0];
+        assert!((calculate_dihedral(&p1, &p2, &p3, &p4) + 90.0).abs() < 1e-9);
     }
 
     #[test]
