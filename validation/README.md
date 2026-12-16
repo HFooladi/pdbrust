@@ -8,6 +8,7 @@ README, the documentation or a publication should come from a file under `result
 | Component | Reference | Script | Status |
 |-----------|-----------|--------|--------|
 | Parser (PDB and mmCIF) | gemmi | `run_parser.py` | available |
+| PDB file vs mmCIF file of the same entry (SEQRES, disulfides) | pdbrust itself | `run_consistency.py` | available |
 | DSSP | mkdssp | — | planned |
 | lDDT | OpenStructure | — | planned |
 | DockQ | DockQ v2 | — | planned |

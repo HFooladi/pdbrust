@@ -447,18 +447,15 @@ fn parse_sequences(
         }
     }
 
-    // Convert to SEQRES records
-    // Map entity IDs to chain IDs using _struct_asym if available
-    let mut chain_mapping = get_entity_to_chain_mapping(parser);
-    if ids == MmcifIds::Author {
-        let author_chains = get_label_to_author_chain_mapping(parser);
-        for chain in chain_mapping.values_mut() {
-            if let Some(author) = author_chains.get(chain) {
-                *chain = author.clone();
-            }
-        }
-    }
+    // One SEQRES record per chain: an entity present in several copies gives
+    // a record for each of its chains, in `_struct_asym` order.
+    let entity_chains = get_entity_to_chains_mapping(parser);
+    let author_chains = match ids {
+        MmcifIds::Author => get_label_to_author_chain_mapping(parser),
+        MmcifIds::Label => HashMap::new(),
+    };
 
+    let mut seen_chains = HashSet::new();
     let mut serial = 1;
     for entity_id in entity_order {
         let residues = sequences.remove(&entity_id).unwrap_or_default();
@@ -468,27 +465,30 @@ fn parse_sequences(
             continue;
         }
 
-        // Try to find the corresponding chain ID
-        let chain_id = chain_mapping
+        // Without `_struct_asym` the entity ID stands in for the chain ID.
+        let fallback = [entity_id.clone()];
+        let label_chains = entity_chains
             .get(&entity_id)
-            .cloned()
-            .unwrap_or_else(|| entity_id.clone());
+            .map_or(&fallback[..], Vec::as_slice);
 
-        let seqres = SeqRes {
-            serial,
-            chain_id,
-            num_residues: residues.len() as i32,
-            residues,
-        };
-
-        structure.seqres.push(seqres);
-        serial += 1;
+        for label_chain in label_chains {
+            let chain_id = author_chains.get(label_chain).unwrap_or(label_chain);
+            if !seen_chains.insert(chain_id.clone()) {
+                continue;
+            }
+            structure.seqres.push(SeqRes {
+                serial,
+                chain_id: chain_id.clone(),
+                num_residues: residues.len() as i32,
+                residues: residues.clone(),
+            });
+            serial += 1;
+        }
     }
 
     Ok(())
 }
 
-/// Get mapping from entity ID to chain ID using _struct_asym
 /// Maps each label chain ID to the author chain ID its atoms carry.
 fn get_label_to_author_chain_mapping(parser: &MmcifParser) -> HashMap<String, String> {
     let mut mapping = HashMap::new();
@@ -509,8 +509,9 @@ fn get_label_to_author_chain_mapping(parser: &MmcifParser) -> HashMap<String, St
     mapping
 }
 
-fn get_entity_to_chain_mapping(parser: &MmcifParser) -> HashMap<String, String> {
-    let mut mapping = HashMap::new();
+/// Maps each entity ID to its chain IDs (`_struct_asym.id`), in file order.
+fn get_entity_to_chains_mapping(parser: &MmcifParser) -> HashMap<String, Vec<String>> {
+    let mut mapping: HashMap<String, Vec<String>> = HashMap::new();
 
     if let Some(struct_asym) = parser.get_category("struct_asym") {
         if let (Some(entity_col), Some(id_col)) = (
@@ -518,7 +519,10 @@ fn get_entity_to_chain_mapping(parser: &MmcifParser) -> HashMap<String, String> 
             struct_asym.get_column("id"),
         ) {
             for (entity_id, chain_id) in entity_col.iter().zip(id_col.iter()) {
-                mapping.insert(entity_id.to_string(), chain_id.to_string());
+                mapping
+                    .entry(entity_id.to_string())
+                    .or_default()
+                    .push(chain_id.to_string());
             }
         }
     }
