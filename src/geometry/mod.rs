@@ -289,9 +289,13 @@ impl PdbStructure {
     /// # Returns
     /// [`LddtResult`] containing the global score and per-threshold scores
     ///
+    /// Atoms are paired by chain, residue number and atom name. Reference atoms
+    /// the model lacks count as not kept; hydrogens and the terminal OXT are
+    /// left out, as are pairs within one residue.
+    ///
     /// # Errors
-    /// - `AtomCountMismatch` if structures have different numbers of CA atoms
-    /// - `NoAtomsSelected` if either structure has no CA atoms
+    /// - `NoAtomsSelected` if either structure has no CA atoms, or if model
+    ///   and reference have no CA atom in common
     ///
     /// # Example
     ///
