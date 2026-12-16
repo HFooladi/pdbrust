@@ -1,7 +1,9 @@
 #![cfg(feature = "dockq")]
 
 use pdbrust::PdbStructure;
-use pdbrust::dockq::{ChainMappingStrategy, DockQOptions, DockQQuality, find_chain_mapping};
+use pdbrust::dockq::{
+    ChainMappingStrategy, DockQOptions, DockQQuality, calculate_interface_dockq, find_chain_mapping,
+};
 use pdbrust::records::Atom;
 
 // ============================================================================
@@ -838,5 +840,115 @@ fn test_dockq_lrmsd_receptor_is_second_chain_when_sizes_are_equal() {
     assert!(
         (lrmsd - expected).abs() < 1e-6,
         "LRMSD {lrmsd}, expected {expected}"
+    );
+}
+
+#[test]
+fn test_calculate_interface_dockq_scores_one_interface() {
+    let native = create_dimer();
+    let options = DockQOptions::default();
+
+    let iface =
+        calculate_interface_dockq(&native, &native, ("A", "B"), ("A", "B"), &options).unwrap();
+
+    assert!((iface.dockq - 1.0).abs() < 1e-6);
+    assert_eq!(iface.native_chains, ("A".to_string(), "B".to_string()));
+    assert_eq!(iface.model_chains, ("A".to_string(), "B".to_string()));
+}
+
+#[test]
+fn test_calculate_interface_dockq_fails_without_native_contacts() {
+    let model = create_dimer();
+    let mut native = model.clone();
+    for atom in &mut native.atoms {
+        if atom.chain_id == "B" {
+            atom.y += 50.0;
+        }
+    }
+
+    let result = calculate_interface_dockq(
+        &model,
+        &native,
+        ("A", "B"),
+        ("A", "B"),
+        &DockQOptions::default(),
+    );
+
+    assert!(result.is_err());
+}
+
+/// Two identical chains in the model listed in the other order than in the
+/// native, next to a third chain: the pairing is found from the scores.
+#[test]
+fn test_dockq_automatic_mapping_pairs_identical_chains_by_score() {
+    // Native: chain A at y = 0, chain B (same sequence) at y = 4, chain C at y = -4.
+    let mut native = create_dimer();
+    let chain_a: Vec<Atom> = native
+        .atoms
+        .iter()
+        .filter(|a| a.chain_id == "A")
+        .cloned()
+        .collect();
+    native.atoms.retain(|a| a.chain_id == "A");
+    for (chain, dy) in [("B", 4.0), ("C", -4.0)] {
+        for atom in &chain_a {
+            let mut copy = atom.clone();
+            copy.chain_id = chain.to_string();
+            copy.y += dy;
+            if chain == "C" {
+                copy.residue_name = "SER".to_string();
+            }
+            native.atoms.push(copy);
+        }
+    }
+    // Model: the same complex with the names of A and B exchanged.
+    let mut model = native.clone();
+    for atom in &mut model.atoms {
+        atom.chain_id = match atom.chain_id.as_str() {
+            "A" => "B".to_string(),
+            "B" => "A".to_string(),
+            other => other.to_string(),
+        };
+    }
+
+    let result = model.dockq_to(&native).unwrap();
+
+    assert!(
+        (result.total_dockq - 1.0).abs() < 1e-6,
+        "total {}",
+        result.total_dockq
+    );
+    let mut mapping = result.chain_mapping.clone();
+    mapping.sort();
+    assert_eq!(mapping[0], ("A".to_string(), "B".to_string()));
+    assert_eq!(mapping[1], ("B".to_string(), "A".to_string()));
+}
+
+/// A model with more copies of a chain than the native: the extra copy stays
+/// unpaired and the best-placed copy is used.
+#[test]
+fn test_dockq_automatic_mapping_with_an_extra_model_chain() {
+    let native = create_dimer();
+    let mut model = native.clone();
+    let extra: Vec<Atom> = model
+        .atoms
+        .iter()
+        .filter(|a| a.chain_id == "A")
+        .cloned()
+        .map(|mut a| {
+            a.chain_id = "X".to_string();
+            a.y += 60.0;
+            a
+        })
+        .collect();
+    // The misplaced copy comes first in the file.
+    model.atoms.splice(0..0, extra);
+
+    let result = model.dockq_to(&native).unwrap();
+
+    assert!(
+        (result.total_dockq - 1.0).abs() < 1e-6,
+        "total {}",
+        result.total_dockq
     );
 }
