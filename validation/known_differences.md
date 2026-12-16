@@ -98,3 +98,25 @@ iRMSD and none in fnat. Causes:
 - Models that lack residues or atoms present in the native, models with a different sequence, complexes with
   nucleic acids or small molecules, and DockQ's peptide mode.
 - fnonnat, F1 and the clash count.
+
+## lDDT vs OpenStructure 2.12.0 (manifest `lddt_v1`, 400 pairs of NMR models)
+
+### Open — to be fixed
+
+Baseline `results/main-d361cbe/lddt.csv` (396 pairs scored by both tools). C-alpha lDDT agrees: 395 pairs
+within 0.005. All-atom lDDT does not: 3 pairs within 0.005, and pdbrust is 0.050 lower on average.
+
+- **Hydrogens are scored.** lDDT is defined on heavy atoms. With hydrogens removed from the files before pdbrust
+  reads them, 274 pairs (69%) are within 0.005.
+- **Pairs of atoms within one residue are scored**; lDDT leaves them out.
+- **Symmetric atoms** (ASP OD1/OD2, GLU OE1/OE2, PHE and TYR ring atoms, LEU CD1/CD2, VAL CG1/CG2, ARG NH1/NH2)
+  are compared as named; OpenStructure uses whichever naming fits better.
+- **The terminal OXT is scored**; OpenStructure removes it.
+- Atoms are paired by position in the file, so a model with a missing atom or another atom order cannot be
+  scored. Not exercised by this manifest (both models of a pair have the same atoms).
+
+### Not compared
+
+- 4 pairs (2 entries) with insertion codes, which OpenStructure rejects when residues are paired by number.
+- Predicted models (CASP, AlphaFold), models with missing residues or atoms, complexes with nucleic acids or
+  ligands, and OpenStructure's stereochemistry checks.
