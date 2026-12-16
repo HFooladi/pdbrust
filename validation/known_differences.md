@@ -62,22 +62,34 @@ adjacent in the list across a chain boundary.
 
 ## DockQ vs DockQ 2.1.3 (manifest `dockq_v1`, 900 synthetic decoys, and DockQ's four example pairs)
 
-### Open — to be fixed
+### Fixed
 
-Baseline `results/main-88f5e41/dockq.csv`. With the chain correspondence given to both tools, DockQ is within
-0.01 of DockQ v2 for 706 of 900 decoys (78.4%) and in the same quality class for 843 (93.7%). fnat and iRMSD
-agree for most decoys; LRMSD differs by up to 16.5 Å.
+Baseline `results/main-88f5e41/dockq.csv`: with the chain correspondence given to both tools, DockQ was within
+0.01 of DockQ v2 for 706 of 900 decoys (78.4%) and in the same quality class for 843 (93.7%); LRMSD differed by
+up to 16.5 Å, fnat by up to 0.109 and iRMSD by up to 1.06 Å. After the fixes (`results/fix-dockq-parity`): all
+900 within 0.01 and in the same class; the largest differences are 0.0012 in DockQ, 0.04 Å in LRMSD, 0.014 Å in
+iRMSD and none in fnat. Causes:
 
-- **LRMSD when the two chains have the same number of residues.** The receptor (the chain that is superposed)
-  should be the larger chain; with equal sizes DockQ v2 takes the second chain and pdbrust the first. LRMSD is
-  not symmetric, so the values differ. This is most of the 194 decoys outside 0.01.
-- **Insertion codes.** Residues are identified by chain and number only, so residue 52 and 52A are treated as
-  one. Contacts, interface residues and the residue correspondence are wrong for chains that have insertion
-  codes (antibodies, proteases): 6 of the 10 manifest entries with insertion codes are outside 0.01, with fnat
-  off by up to 0.11 and iRMSD by up to 1.06 Å.
-- **Chain correspondence chosen from sequence alone.** For chains with the same sequence (homo-oligomers) the
-  order in the file decides. On DockQ's 1A2K example, where the model lists its two identical chains in the other
-  order, pdbrust reports a total of 0.335 where DockQ v2 reports 0.653.
+- **LRMSD when the two chains have the same number of residues.** The receptor (the chain that is superposed) is
+  the larger chain; with equal sizes DockQ v2 takes the second chain and pdbrust took the first. LRMSD is not
+  symmetric, so the values differed. This was most of the 194 decoys outside 0.01.
+- **Insertion codes.** Residues were identified by chain and number only, so residue 52 and 52A were treated as
+  one. Contacts, interface residues and the residue correspondence were wrong for chains with insertion codes
+  (6 of the 10 manifest entries that have them were outside 0.01).
+- **LRMSD paired atoms by position in the file** and gave no value when the two chains had different numbers of
+  backbone atoms. Atoms are now paired by residue and atom name, as for iRMSD.
+- **Chain correspondence chosen from sequence alone.** For chains with the same sequence the order in the file
+  decided. On DockQ's 1A2K example pdbrust reported a total of 0.335 where DockQ v2 reports 0.653. Every pairing
+  of equivalent chains is now scored and the best one kept; all four example pairs give DockQ v2's mapping and
+  total.
+
+### Open
+
+- On the example pair `model.pdb`/`native.pdb`, where one residue of the model differs from the native, LRMSD is
+  1.486 Å against DockQ v2's 1.516 Å (DockQ 0.7003 against 0.6999). Not yet investigated. The other 19 example
+  interfaces agree to 0.001 Å.
+- More than 5,000 pairings of equivalent chains (for example a homo-octamer, 8! = 40,320) are not searched:
+  the sequence-based correspondence is used as before. DockQ v2 searches these.
 
 ### Not compared
 
