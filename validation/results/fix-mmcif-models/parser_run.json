@@ -1,0 +1,11 @@
+{
+  "component": "parser",
+  "pdbrust": "0.7.1",
+  "pdbrust_git": "v0.7.1-5-ge63b4d8-dirty",
+  "gemmi": "0.7.5",
+  "python": "3.11.14",
+  "manifest": "parser_v1.tsv",
+  "manifest_sha256": "e785c47deb1dede9aa3b61d9b9ead69f0bf6da53ffd100b12eafea99e9ee033e",
+  "entries": 2000,
+  "date": "2026-12-16"
+}
