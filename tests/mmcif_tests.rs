@@ -1220,6 +1220,50 @@ fn test_mmcif_author_ids_apply_to_disulfides_and_seqres() {
     assert_eq!(author.seqres[0].chain_id, "A");
 }
 
+#[test]
+fn test_mmcif_author_ids_reject_a_residue_number_that_is_not_a_number() {
+    let broken = AUTHOR_ID_MMCIF.replace(" 52B H", " X5Y H");
+    assert!(parse_mmcif_string_with_ids(&broken, MmcifIds::Author).is_err());
+    // The label identifiers of the same file are still readable.
+    assert!(parse_mmcif_string_with_ids(&broken, MmcifIds::Label).is_ok());
+}
+
+#[test]
+fn test_mmcif_author_ids_disulfide_with_insertion_code_in_the_number() {
+    let mmcif_content = r#"
+data_test
+loop_
+_struct_conn.id
+_struct_conn.conn_type_id
+_struct_conn.ptnr1_label_asym_id
+_struct_conn.ptnr1_label_comp_id
+_struct_conn.ptnr1_label_seq_id
+_struct_conn.ptnr2_label_asym_id
+_struct_conn.ptnr2_label_comp_id
+_struct_conn.ptnr2_label_seq_id
+_struct_conn.ptnr1_auth_asym_id
+_struct_conn.ptnr1_auth_seq_id
+_struct_conn.ptnr2_auth_asym_id
+_struct_conn.ptnr2_auth_seq_id
+disulf1 disulf A CYS 2 A CYS 9 H 22 H 52A
+disulf2 disulf A CYS 3 A CYS 8 ? ? ? ?
+"#;
+    let author = parse_mmcif_string_with_ids(mmcif_content, MmcifIds::Author).unwrap();
+    assert_eq!(author.ssbonds.len(), 2);
+    let bond = &author.ssbonds[0];
+    assert_eq!((bond.chain1_id.as_str(), bond.residue1_seq), ("H", 22));
+    assert_eq!(
+        (bond.chain2_id.as_str(), bond.residue2_seq, bond.icode2),
+        ("H", 52, Some('A'))
+    );
+    // No author identifiers given: the label ones are used.
+    let bond = &author.ssbonds[1];
+    assert_eq!((bond.chain1_id.as_str(), bond.residue1_seq), ("A", 3));
+
+    let label = parse_mmcif_string_with_ids(mmcif_content, MmcifIds::Label).unwrap();
+    assert_eq!(label.ssbonds[0].residue2_seq, 9);
+}
+
 const AUTHOR_ID_MMCIF: &str = r#"
 data_test
 loop_

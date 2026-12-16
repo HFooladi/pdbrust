@@ -198,6 +198,18 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_gzip_mmcif_with_ids() {
+        let content = std::fs::read_to_string("examples/pdb_files/5HH6.cif").unwrap();
+        let file = create_gzip_file(&content);
+
+        let author = parse_gzip_mmcif_file_with_ids(file.path(), crate::MmcifIds::Author).unwrap();
+        assert_eq!(author.atoms[0].residue_seq, 24);
+        let label = parse_gzip_mmcif_file_with_ids(file.path(), crate::MmcifIds::Label).unwrap();
+        assert_eq!(label.atoms[0].residue_seq, 4);
+        assert_eq!(author.atoms.len(), label.atoms.len());
+    }
+
+    #[test]
     fn test_parse_gzip_pdb_simple() {
         let pdb_content = r#"HEADER    TEST STRUCTURE
 ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00  0.00           N
