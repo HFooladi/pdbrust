@@ -10,7 +10,7 @@ README, the documentation or a publication should come from a file under `result
 | Parser (PDB and mmCIF) | gemmi | `run_parser.py` | available |
 | PDB file vs mmCIF file of the same entry (SEQRES, disulfides) | pdbrust itself | `run_consistency.py` | available |
 | Secondary structure (DSSP) | mkdssp | `run_dssp.py` | available |
-| lDDT | OpenStructure | — | planned |
+| lDDT | OpenStructure | `run_lddt.py` | available |
 | DockQ | DockQ v2 | `run_dockq.py` | available |
 | Ligand pose checks | PoseBusters | — | planned |
 | Interactions | PLIP | — | planned |
@@ -41,6 +41,23 @@ validation/.venv/bin/python validation/run_dssp.py --label <version>-<commit> \
 
 `manifests/dssp_v1.tsv` is 600 entries of the parser manifest (400 X-ray, 100 EM, 100 NMR, at most 100,000 atoms),
 so the parser comparison has to be run first to download the files.
+
+## Running the lDDT comparison
+
+OpenStructure is not on PyPI; install it with conda
+(`mamba create -p validation/data/ost-env -c conda-forge -c bioconda openstructure=2.12.0`).
+
+```bash
+validation/.venv/bin/python validation/run_lddt.py --label <version>-<commit> \
+    --ost validation/data/ost-env/bin/ost
+```
+
+`manifests/lddt_v1.tsv` is 200 NMR entries of the parser manifest (protein chains of at least 20 residues, at
+most 400 residues in all). The first model of each ensemble is the reference; the second and the last model are
+scored against it, which gives 400 model/reference pairs with the same atoms and real conformational
+differences. Global and per-residue lDDT are compared for C-alpha atoms and for all atoms. OpenStructure is run
+without its stereochemistry checks, which pdbrust does not have. These are pairs of experimental models, not
+predictions: models with missing residues or atoms are not covered.
 
 ## Running the DockQ comparison
 
