@@ -76,6 +76,7 @@ def main():
                 status["gemmi_error"],
                 status["download_error"] + status["harness_error"],
                 status["atom_count"],
+                sum(max(1, int(r["models_pdbrust"])) != int(r["models_gemmi"]) for r in compared),
                 f"{status['match']} ({percent(status['match'], len(compared))})",
                 (
                     f"{sum(r['match_label'] == '1' for r in compared)} "
@@ -94,13 +95,19 @@ def main():
                 "gemmi error",
                 "Not run",
                 "Atom count differs",
+                "Model count differs",
                 "Full agreement (author IDs)",
                 "Full agreement (label IDs)",
             ],
             outcome_rows,
         )
     )
-    out += ["", "Percentages are of the files both tools read.", "", "## Files with at least one mismatch, per field", ""]
+    out += [
+        "",
+        "Percentages are of the files both tools read. A file for which pdbrust lists no models counts as one model.", "",
+        "## Files with at least one mismatch, per field",
+        "",
+    ]
 
     field_rows = []
     for field in FIELDS:

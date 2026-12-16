@@ -16,9 +16,11 @@ lost or misread — the numbering convention is the whole difference. The same e
 its mmCIF file therefore gets different residue numbers. Fixing this changes results for existing users and is
 planned for the next breaking release.
 
-**mmCIF files never populate `models`.** `structure.models` is empty for all 2,000 mmCIF files, including the 283
-with more than one model; the atoms of all models are present in `structure.atoms`. For PDB files `models` is
-filled only when the file has `MODEL` records, so single-model files report 0 models where gemmi reports 1.
+### Fixed
+
+**mmCIF files never populated `models`** (baseline `0.7.1-main-c0c2576`: model count differed from gemmi for all
+283 multi-model mmCIF files). Fixed in `results/fix-mmcif-models`: 0 files differ. A single-model file still
+leaves `models` empty in both formats, which `num_models()` reports as 1.
 
 ### Accepted
 

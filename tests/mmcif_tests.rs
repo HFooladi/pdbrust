@@ -1108,3 +1108,59 @@ disulf1 disulf A CYS 1 A CYS 7 H CYS 22 H CYS 95 2.03
         );
     }
 }
+
+const TWO_MODEL_MMCIF: &str = r#"
+data_test
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_alt_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.occupancy
+_atom_site.B_iso_or_equiv
+_atom_site.pdbx_PDB_model_num
+ATOM 1 N N  . MET A 1 20.154 10.000 5.000 1.00 25.00 1
+ATOM 2 C CA . MET A 1 21.500 10.500 5.500 1.00 24.50 1
+ATOM 3 N N  . MET A 1 20.254 10.100 5.100 1.00 25.00 2
+ATOM 4 C CA . MET A 1 21.600 10.600 5.600 1.00 24.50 2
+"#;
+
+#[test]
+fn test_mmcif_multi_model_file_fills_models() {
+    let structure = parse_mmcif_string(TWO_MODEL_MMCIF).unwrap();
+
+    assert_eq!(structure.atoms.len(), 4);
+    assert_eq!(structure.models.len(), 2);
+    assert_eq!(structure.models[0].serial, 1);
+    assert_eq!(structure.models[1].serial, 2);
+    let serials =
+        |i: usize| -> Vec<i32> { structure.models[i].atoms.iter().map(|a| a.serial).collect() };
+    assert_eq!(serials(0), vec![1, 2]);
+    assert_eq!(serials(1), vec![3, 4]);
+}
+
+#[test]
+fn test_mmcif_multi_model_round_trip_keeps_models() {
+    let structure = parse_mmcif_string(TWO_MODEL_MMCIF).unwrap();
+    let reread = parse_mmcif_string(&write_mmcif_string(&structure).unwrap()).unwrap();
+
+    assert_eq!(reread.atoms.len(), 4);
+    assert_eq!(reread.models.len(), 2);
+    assert_eq!(reread.models[1].atoms.len(), 2);
+}
+
+#[test]
+fn test_mmcif_single_model_file_leaves_models_empty() {
+    // Same as a PDB file without MODEL records.
+    let structure = parse_mmcif_file("examples/pdb_files/1CRN.cif").unwrap();
+    assert!(structure.models.is_empty());
+    let structure = parse_mmcif_file("examples/pdb_files/2GB1.cif").unwrap();
+    assert!(structure.models.is_empty());
+}

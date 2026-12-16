@@ -3,7 +3,7 @@
 use crate::core::PdbStructure;
 use crate::core::mmcif::{Category, MmcifParser};
 use crate::error::PdbError;
-use crate::records::{Atom, Remark, SSBond, SeqRes};
+use crate::records::{Atom, Model, Remark, SSBond, SeqRes};
 use std::collections::{HashMap, HashSet};
 
 /// Converts mmCIF data to PdbStructure
@@ -93,8 +93,41 @@ fn parse_atoms(parser: &MmcifParser, structure: &mut PdbStructure) -> Result<(),
     // Get column indices for efficient access
     let col_indices = get_atom_column_indices(atom_site)?;
 
+    // Atoms are also grouped per model when the file holds more than one
+    // model, as the PDB reader does for files with MODEL records. A file with
+    // a single model leaves `models` empty, like a PDB file without MODEL.
+    let model_col = atom_site
+        .headers
+        .iter()
+        .position(|h| h == "pdbx_PDB_model_num")
+        .filter(|&col| {
+            let mut numbers = atom_site.rows.iter().filter_map(|row| row.get(col));
+            let first = numbers.next();
+            numbers.any(|number| Some(number) != first)
+        });
+
     for row in atom_site.rows.iter() {
         let atom = parse_atom_row(row, &col_indices)?;
+
+        if let Some(col) = model_col {
+            let serial: i32 = row.get(col).and_then(|n| n.parse().ok()).unwrap_or(1);
+            let index = match structure.models.last() {
+                Some(model) if model.serial == serial => structure.models.len() - 1,
+                _ => match structure.models.iter().position(|m| m.serial == serial) {
+                    Some(index) => index,
+                    None => {
+                        structure.models.push(Model {
+                            serial,
+                            atoms: Vec::new(),
+                            remarks: Vec::new(),
+                        });
+                        structure.models.len() - 1
+                    }
+                },
+            };
+            structure.models[index].atoms.push(atom.clone());
+        }
+
         structure.atoms.push(atom);
     }
 
