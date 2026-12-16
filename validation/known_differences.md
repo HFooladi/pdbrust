@@ -20,11 +20,12 @@ Until then the author identifiers are available on request (`MmcifIds::Author`, 
 them (`results/fix-mmcif-author-ids-author`) all 2,000 mmCIF files agree with gemmi on every compared field, and
 the default (`results/fix-mmcif-author-ids-default`) is unchanged.
 
-**mmCIF: one SEQRES record per entity instead of one per chain.** For an entry with several copies of a chain,
-only one copy gets a SEQRES record. Compared with the PDB-format file of the same entry, the set of chains with
-SEQRES records is the same for 1,069 of 1,909 entries and a subset for the rest. Not yet fixed.
-
 ### Fixed
+
+**mmCIF: one SEQRES record per entity instead of one per chain.** Only one copy of a repeated chain got a SEQRES
+record; the set of chains with SEQRES matched the PDB-format file for 1,069 of 1,909 entries. Fixed in
+`results/fix-mmcif-seqres/consistency.csv`: chains and sequences are identical for all 1,902 entries that have
+SEQRES records.
 
 **mmCIF files never populated `models`** (baseline `0.7.1-main-c0c2576`: model count differed from gemmi for all
 283 multi-model mmCIF files). Fixed in `results/fix-mmcif-models`: 0 files differ. A single-model file still

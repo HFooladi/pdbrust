@@ -1317,3 +1317,58 @@ fn test_mmcif_author_ids_fall_back_to_label_ids_when_absent() {
     assert_eq!(author.atoms[0].chain_id, "A");
     assert_eq!(author.atoms[0].residue_seq, 1);
 }
+
+const HOMODIMER_MMCIF: &str = r#"
+data_test
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_alt_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.occupancy
+_atom_site.B_iso_or_equiv
+_atom_site.auth_seq_id
+_atom_site.auth_asym_id
+ATOM   1 C CA . MET A 1 1.0 0.0 0.0 1.00 20.00 11  H
+ATOM   2 C CA . VAL A 2 2.0 0.0 0.0 1.00 20.00 12  H
+ATOM   3 C CA . MET B 1 5.0 0.0 0.0 1.00 20.00 11  L
+ATOM   4 C CA . VAL B 2 6.0 0.0 0.0 1.00 20.00 12  L
+HETATM 5 O O  . HOH C . 9.0 0.0 0.0 1.00 20.00 101 H
+
+loop_
+_entity_poly_seq.entity_id
+_entity_poly_seq.num
+_entity_poly_seq.mon_id
+1 1 MET
+1 2 VAL
+
+loop_
+_struct_asym.id
+_struct_asym.entity_id
+A 1
+B 1
+C 2
+"#;
+
+#[test]
+fn test_mmcif_seqres_for_every_copy_of_a_chain() {
+    let label = parse_mmcif_string_with_ids(HOMODIMER_MMCIF, MmcifIds::Label).unwrap();
+    let chains: Vec<&str> = label.seqres.iter().map(|s| s.chain_id.as_str()).collect();
+    assert_eq!(chains, ["A", "B"]);
+    assert_eq!(label.get_sequence("A"), vec!["MET", "VAL"]);
+    assert_eq!(label.get_sequence("B"), vec!["MET", "VAL"]);
+
+    let author = parse_mmcif_string_with_ids(HOMODIMER_MMCIF, MmcifIds::Author).unwrap();
+    let chains: Vec<&str> = author.seqres.iter().map(|s| s.chain_id.as_str()).collect();
+    assert_eq!(chains, ["H", "L"]);
+    assert_eq!(author.get_sequence("L"), vec!["MET", "VAL"]);
+    let serials: Vec<i32> = author.seqres.iter().map(|s| s.serial).collect();
+    assert_eq!(serials, [1, 2]);
+}
