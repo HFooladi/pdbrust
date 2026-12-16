@@ -27,15 +27,16 @@ use std::path::Path;
 /// println!("Loaded {} atoms from mmCIF file", structure.atoms.len());
 /// ```
 pub fn parse_mmcif_file<P: AsRef<Path>>(path: P) -> Result<PdbStructure, PdbError> {
-    parse_mmcif_file_with_ids(path, MmcifIds::Label)
+    parse_mmcif_file_with_ids(path, MmcifIds::default())
 }
 
 /// Parses an mmCIF file, choosing which identifiers fill chain IDs and
 /// residue numbers.
 ///
-/// [`MmcifIds::Author`] gives the chain IDs and residue numbers used by the
-/// PDB-format file of the same entry and by publications; see [`MmcifIds`].
-/// [`parse_mmcif_file`] uses [`MmcifIds::Label`].
+/// [`MmcifIds::Author`], the default used by [`parse_mmcif_file`], gives the
+/// chain IDs and residue numbers used by the PDB-format file of the same entry
+/// and by publications. [`MmcifIds::Label`] gives the identifiers assigned by
+/// the PDB, which releases up to 0.7 read; see [`MmcifIds`].
 ///
 /// # Examples
 ///
@@ -43,8 +44,8 @@ pub fn parse_mmcif_file<P: AsRef<Path>>(path: P) -> Result<PdbStructure, PdbErro
 /// use pdbrust::{MmcifIds, parse_mmcif_file_with_ids};
 ///
 /// let structure =
-///     parse_mmcif_file_with_ids("examples/pdb_files/5HH6.cif", MmcifIds::Author)?;
-/// assert_eq!(structure.atoms[0].residue_seq, 24); // 4 with label identifiers
+///     parse_mmcif_file_with_ids("examples/pdb_files/5HH6.cif", MmcifIds::Label)?;
+/// assert_eq!(structure.atoms[0].residue_seq, 4); // 24 with author identifiers
 /// # Ok::<(), pdbrust::PdbError>(())
 /// ```
 pub fn parse_mmcif_file_with_ids<P: AsRef<Path>>(
@@ -87,7 +88,7 @@ pub fn parse_mmcif_file_with_ids<P: AsRef<Path>>(
 /// let structure = parse_mmcif_reader(cursor)?;
 /// ```
 pub fn parse_mmcif_reader<R: BufRead>(reader: R) -> Result<PdbStructure, PdbError> {
-    parse_mmcif_reader_with_ids(reader, MmcifIds::Label)
+    parse_mmcif_reader_with_ids(reader, MmcifIds::default())
 }
 
 /// Parses mmCIF data from a reader, choosing which identifiers fill chain IDs

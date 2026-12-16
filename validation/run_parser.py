@@ -100,10 +100,10 @@ def pdbrust_atoms(path, fmt, author_ids):
     """(atoms, model count). Chain and residue number are whatever pdbrust reports."""
     if fmt == "pdb":
         structure = pdbrust.parse_gzip_pdb_file(path)
-    elif author_ids:
-        structure = pdbrust.parse_gzip_mmcif_file(path, author_ids=True)
-    else:
+    elif author_ids is None:
         structure = pdbrust.parse_gzip_mmcif_file(path)
+    else:
+        structure = pdbrust.parse_gzip_mmcif_file(path, author_ids=author_ids)
     atoms = [
         (
             (milli(a.x), milli(a.y), milli(a.z)),
@@ -267,9 +267,9 @@ def main():
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument(
         "--mmcif-ids",
-        choices=["label", "author"],
-        default="label",
-        help="identifiers pdbrust is asked for when reading mmCIF (label is its default)",
+        choices=["default", "label", "author"],
+        default="default",
+        help="identifiers pdbrust is asked for when reading mmCIF (default: whatever the library does)",
     )
     parser.add_argument("--limit", type=int, help="only the first N entries (for a quick check)")
     args = parser.parse_args()
@@ -284,7 +284,7 @@ def main():
     out_dir = HERE / "results" / args.label
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    jobs = [(pdb_id, fmt, args.cache, args.mmcif_ids == "author") for pdb_id in ids for fmt in FORMATS]
+    jobs = [(pdb_id, fmt, args.cache, {"default": None, "label": False, "author": True}[args.mmcif_ids]) for pdb_id in ids for fmt in FORMATS]
     results = []
     # One task per worker process, so a crash or a very large entry cannot take others with it.
     with ProcessPoolExecutor(max_workers=args.jobs, max_tasks_per_child=1) as pool:

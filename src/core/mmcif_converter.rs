@@ -18,24 +18,25 @@ use std::collections::{HashMap, HashSet};
 ///   depositors chose. They are what the legacy PDB format holds, what
 ///   publications quote, and what most other tools report.
 ///
-/// The default is [`MmcifIds::Label`], which is what pdbrust has always used.
-/// Use [`MmcifIds::Author`] to get the same chain IDs and residue numbers as
-/// the PDB-format file of the same entry.
+/// The default is [`MmcifIds::Author`], so an entry gets the same chain IDs
+/// and residue numbers whether it is read from its mmCIF or its PDB-format
+/// file. Releases up to 0.7 read the label identifiers; use
+/// [`MmcifIds::Label`] to keep that numbering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum MmcifIds {
     /// `label_asym_id` and `label_seq_id` (`auth_seq_id` for ligands and
     /// water, which have no `label_seq_id`).
-    #[default]
     Label,
     /// `auth_asym_id` and `auth_seq_id`, falling back to the label
     /// identifiers where a file does not give them.
+    #[default]
     Author,
 }
 
 /// Converts mmCIF data to PdbStructure
 pub fn mmcif_to_pdb_structure(parser: &MmcifParser) -> Result<PdbStructure, PdbError> {
-    mmcif_to_pdb_structure_with_ids(parser, MmcifIds::Label)
+    mmcif_to_pdb_structure_with_ids(parser, MmcifIds::default())
 }
 
 /// Converts mmCIF data to PdbStructure, with the chosen identifiers.
