@@ -101,19 +101,29 @@ iRMSD and none in fnat. Causes:
 
 ## lDDT vs OpenStructure 2.12.0 (manifest `lddt_v1`, 400 pairs of NMR models)
 
-### Open — to be fixed
+### Fixed
 
-Baseline `results/main-d361cbe/lddt.csv` (396 pairs scored by both tools). C-alpha lDDT agrees: 395 pairs
-within 0.005. All-atom lDDT does not: 3 pairs within 0.005, and pdbrust is 0.050 lower on average.
+Baseline `results/main-d361cbe/lddt.csv` (396 pairs scored by both tools): all-atom lDDT within 0.005 of
+OpenStructure for 3 pairs, pdbrust 0.050 lower on average; every residue within 0.005 for 1 pair. After the
+fixes (`results/fix-lddt-parity`): 393 pairs within 0.005, largest difference 0.0085, no bias; every residue
+within 0.005 for 379 pairs. C-alpha lDDT is unchanged (395 pairs within 0.005). Causes:
 
-- **Hydrogens are scored.** lDDT is defined on heavy atoms. With hydrogens removed from the files before pdbrust
-  reads them, 274 pairs (69%) are within 0.005.
-- **Pairs of atoms within one residue are scored**; lDDT leaves them out.
+- **Hydrogens were scored.** lDDT is defined on heavy atoms.
+- **Pairs of atoms within one residue were scored**; lDDT leaves them out.
 - **Symmetric atoms** (ASP OD1/OD2, GLU OE1/OE2, PHE and TYR ring atoms, LEU CD1/CD2, VAL CG1/CG2, ARG NH1/NH2)
-  are compared as named; OpenStructure uses whichever naming fits better.
-- **The terminal OXT is scored**; OpenStructure removes it.
-- Atoms are paired by position in the file, so a model with a missing atom or another atom order cannot be
-  scored. Not exercised by this manifest (both models of a pair have the same atoms).
+  were compared as named; the naming that fits better is now used, as in OpenStructure.
+- **The terminal OXT was scored**; it is left out, as in OpenStructure.
+- Atoms were paired by position in the file. They are now paired by chain, residue and atom name, and a
+  reference atom the model lacks counts as not kept. Not exercised by this manifest.
+
+### Accepted
+
+- **Modified residues.** OpenStructure replaces a modified residue by its standard parent before scoring
+  (phosphoserine is scored as serine) and drops residues it cannot map (terminal caps, unusual amino acids);
+  pdbrust scores the atoms that are in the file. All 17 pairs in which some residue differs by more than 0.005,
+  and all 3 pairs whose global score does, come from the 10 entries with such residues (14 of the 198 entries
+  have any). The largest per-residue difference is 0.15 (phosphoserines in 2RVM); the one C-alpha pair outside
+  0.005 (1MQX, a lantibiotic) is the same effect.
 
 ### Not compared
 

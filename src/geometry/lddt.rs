@@ -48,7 +48,11 @@
 use crate::core::PdbStructure;
 use crate::error::PdbError;
 
-use super::transform::{AtomSelection, CoordWithResidue, extract_coords_with_residue_info};
+use std::collections::{HashMap, HashSet};
+
+use crate::records::Atom;
+
+use super::transform::AtomSelection;
 
 /// Options for LDDT calculation.
 ///
@@ -172,7 +176,7 @@ pub struct PerResidueLddt {
 /// # Errors
 ///
 /// - `NoAtomsSelected` if no atoms match the selection
-/// - `AtomCountMismatch` if structures have different numbers of selected atoms
+/// - `NoAtomsSelected` if model and reference have no selected atom in common
 ///
 /// # Example
 ///
@@ -188,32 +192,8 @@ pub fn calculate_lddt(
     selection: AtomSelection,
     options: LddtOptions,
 ) -> Result<LddtResult, PdbError> {
-    // Extract coordinates with residue info
-    let model_coords = extract_coords_with_residue_info(model, &selection, None);
-    let ref_coords = extract_coords_with_residue_info(reference, &selection, None);
-
-    if model_coords.is_empty() {
-        return Err(PdbError::NoAtomsSelected(format!(
-            "No atoms matching {:?} selection in model structure",
-            selection
-        )));
-    }
-
-    if ref_coords.is_empty() {
-        return Err(PdbError::NoAtomsSelected(format!(
-            "No atoms matching {:?} selection in reference structure",
-            selection
-        )));
-    }
-
-    if model_coords.len() != ref_coords.len() {
-        return Err(PdbError::AtomCountMismatch {
-            expected: ref_coords.len(),
-            found: model_coords.len(),
-        });
-    }
-
-    calculate_lddt_from_coords(&model_coords, &ref_coords, &options)
+    let prepared = prepare(model, reference, &selection, &options)?;
+    Ok(prepared.global(&options))
 }
 
 /// Calculate per-residue LDDT scores.
@@ -246,216 +226,371 @@ pub fn per_residue_lddt(
     selection: AtomSelection,
     options: LddtOptions,
 ) -> Result<Vec<PerResidueLddt>, PdbError> {
-    // Extract coordinates with residue info
-    let model_coords = extract_coords_with_residue_info(model, &selection, None);
-    let ref_coords = extract_coords_with_residue_info(reference, &selection, None);
-
-    if model_coords.is_empty() {
-        return Err(PdbError::NoAtomsSelected(format!(
-            "No atoms matching {:?} selection in model structure",
-            selection
-        )));
-    }
-
-    if ref_coords.is_empty() {
-        return Err(PdbError::NoAtomsSelected(format!(
-            "No atoms matching {:?} selection in reference structure",
-            selection
-        )));
-    }
-
-    if model_coords.len() != ref_coords.len() {
-        return Err(PdbError::AtomCountMismatch {
-            expected: ref_coords.len(),
-            found: model_coords.len(),
-        });
-    }
-
-    per_residue_lddt_from_coords(&model_coords, &ref_coords, &options)
+    let prepared = prepare(model, reference, &selection, &options)?;
+    Ok(prepared.per_residue(&options))
 }
+
+type Point = (f64, f64, f64);
 
 /// Calculate Euclidean distance between two 3D points.
 #[inline]
-fn distance(p1: &(f64, f64, f64), p2: &(f64, f64, f64)) -> f64 {
+fn distance(p1: &Point, p2: &Point) -> f64 {
     let dx = p1.0 - p2.0;
     let dy = p1.1 - p2.1;
     let dz = p1.2 - p2.2;
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
-/// Calculate LDDT from coordinate arrays with residue information.
-fn calculate_lddt_from_coords(
-    model_coords: &[CoordWithResidue],
-    ref_coords: &[CoordWithResidue],
-    options: &LddtOptions,
-) -> Result<LddtResult, PdbError> {
-    let n = ref_coords.len();
-    let inclusion_radius_sq = options.inclusion_radius * options.inclusion_radius;
-
-    // Count preserved distances for each threshold
-    let mut preserved_counts: Vec<usize> = vec![0; options.thresholds.len()];
-    let mut total_pairs: usize = 0;
-
-    // Count unique residues
-    let mut unique_residues = std::collections::HashSet::new();
-
-    // For each pair of atoms (i, j) where i < j
-    for i in 0..n {
-        let ref_i = &ref_coords[i];
-        let model_i = &model_coords[i];
-
-        unique_residues.insert((ref_i.0.0.clone(), ref_i.0.1));
-
-        for j in (i + 1)..n {
-            let ref_j = &ref_coords[j];
-            let model_j = &model_coords[j];
-
-            // Calculate reference distance
-            let d_ref = distance(&ref_i.1, &ref_j.1);
-
-            // Skip pairs outside inclusion radius
-            if d_ref * d_ref > inclusion_radius_sq {
-                continue;
-            }
-
-            // Calculate model distance
-            let d_model = distance(&model_i.1, &model_j.1);
-
-            // Check each threshold
-            let diff = (d_ref - d_model).abs();
-            for (k, threshold) in options.thresholds.iter().enumerate() {
-                if diff < *threshold {
-                    preserved_counts[k] += 1;
-                }
-            }
-
-            total_pairs += 1;
-        }
+/// Atom names that can be exchanged without changing the molecule, per residue
+/// type. A model that names them the other way round is not penalised.
+fn symmetric_atom_pairs(residue_name: &str) -> &'static [(&'static str, &'static str)] {
+    match residue_name {
+        "ASP" => &[("OD1", "OD2")],
+        "GLU" => &[("OE1", "OE2")],
+        "LEU" => &[("CD1", "CD2")],
+        "VAL" => &[("CG1", "CG2")],
+        "ARG" => &[("NH1", "NH2")],
+        "PHE" | "TYR" => &[("CD1", "CD2"), ("CE1", "CE2")],
+        _ => &[],
     }
-
-    // Calculate per-threshold scores
-    let per_threshold_scores: Vec<f64> = if total_pairs > 0 {
-        preserved_counts
-            .iter()
-            .map(|&count| count as f64 / total_pairs as f64)
-            .collect()
-    } else {
-        vec![1.0; options.thresholds.len()] // Perfect score if no pairs
-    };
-
-    // Global LDDT is average of per-threshold scores
-    let score = if per_threshold_scores.is_empty() {
-        1.0
-    } else {
-        per_threshold_scores.iter().sum::<f64>() / per_threshold_scores.len() as f64
-    };
-
-    Ok(LddtResult {
-        score,
-        num_pairs: total_pairs,
-        per_threshold_scores,
-        num_residues: unique_residues.len(),
-    })
 }
 
-/// Calculate per-residue LDDT from coordinate arrays.
-fn per_residue_lddt_from_coords(
-    model_coords: &[CoordWithResidue],
-    ref_coords: &[CoordWithResidue],
+/// lDDT is defined on heavy atoms. The element decides when the file gives
+/// one; otherwise the atom name does (`HB2`, `1HB`).
+fn is_hydrogen(atom: &Atom) -> bool {
+    let element = atom.element.trim();
+    if !element.is_empty() {
+        return element.eq_ignore_ascii_case("H") || element.eq_ignore_ascii_case("D");
+    }
+    atom.name
+        .trim()
+        .trim_start_matches(|c: char| c.is_ascii_digit())
+        .starts_with('H')
+}
+
+/// (chain, residue number, insertion code, atom name)
+type AtomKey<'a> = (&'a str, i32, Option<char>, &'a str);
+
+/// The selected heavy atoms of a structure. An atom listed more than once
+/// (alternate locations, several models) is taken the first time.
+fn selected_atoms<'a>(structure: &'a PdbStructure, selection: &AtomSelection) -> Vec<&'a Atom> {
+    let mut seen: HashSet<AtomKey<'a>> = HashSet::new();
+    structure
+        .atoms
+        .iter()
+        .filter(|atom| selection.matches(&atom.name) && !is_hydrogen(atom))
+        // The terminal oxygen is left out, as in OpenStructure: predicted
+        // models usually lack it, and it is interchangeable with O.
+        .filter(|atom| matches!(selection, AtomSelection::Custom(_)) || atom.name.trim() != "OXT")
+        .filter(|atom| {
+            seen.insert((
+                atom.chain_id.as_str(),
+                atom.residue_seq,
+                atom.ins_code,
+                atom.name.trim(),
+            ))
+        })
+        .collect()
+}
+
+/// Chain IDs in order of first appearance.
+fn chain_order<'a>(atoms: &[&'a Atom]) -> Vec<&'a str> {
+    let mut chains: Vec<&str> = Vec::new();
+    for atom in atoms {
+        if !chains.contains(&atom.chain_id.as_str()) {
+            chains.push(atom.chain_id.as_str());
+        }
+    }
+    chains
+}
+
+struct ReferenceAtom {
+    /// Index into `Prepared::residues`.
+    residue: usize,
+    position: Point,
+    /// Position of the same atom in the model, if the model has it.
+    model: Option<Point>,
+}
+
+/// Reference atoms paired with the model, ready for scoring.
+struct Prepared {
+    atoms: Vec<ReferenceAtom>,
+    /// (chain, residue number, residue name) in reference order.
+    residues: Vec<(String, i32, String)>,
+}
+
+/// Pairs each selected reference atom with the model atom of the same chain,
+/// residue and name, and settles the naming of symmetric atoms.
+fn prepare(
+    model: &PdbStructure,
+    reference: &PdbStructure,
+    selection: &AtomSelection,
     options: &LddtOptions,
-) -> Result<Vec<PerResidueLddt>, PdbError> {
-    use std::collections::HashMap;
+) -> Result<Prepared, PdbError> {
+    let model_atoms = selected_atoms(model, selection);
+    let reference_atoms = selected_atoms(reference, selection);
 
-    let n = ref_coords.len();
-    let inclusion_radius_sq = options.inclusion_radius * options.inclusion_radius;
-    let num_thresholds = options.thresholds.len();
-
-    // Track per-residue statistics: (chain_id, residue_seq) -> (preserved_counts, total_pairs, residue_name)
-    let mut residue_stats: HashMap<(String, i32), (Vec<usize>, usize, String)> = HashMap::new();
-
-    // Initialize residue entries
-    for ref_coord in ref_coords {
-        let key = (ref_coord.0.0.clone(), ref_coord.0.1);
-        residue_stats
-            .entry(key)
-            .or_insert_with(|| (vec![0; num_thresholds], 0, ref_coord.0.2.clone()));
+    if model_atoms.is_empty() {
+        return Err(PdbError::NoAtomsSelected(format!(
+            "No atoms matching {:?} selection in model structure",
+            selection
+        )));
+    }
+    if reference_atoms.is_empty() {
+        return Err(PdbError::NoAtomsSelected(format!(
+            "No atoms matching {:?} selection in reference structure",
+            selection
+        )));
     }
 
-    // For each pair of atoms (i, j)
-    for i in 0..n {
-        let ref_i = &ref_coords[i];
-        let model_i = &model_coords[i];
+    let key = |atom: &'_ Atom, chain: &'_ str| -> (String, i32, Option<char>, String) {
+        (
+            chain.to_string(),
+            atom.residue_seq,
+            atom.ins_code,
+            atom.name.trim().to_string(),
+        )
+    };
+    let mut model_positions: HashMap<(String, i32, Option<char>, String), Point> = model_atoms
+        .iter()
+        .map(|a| (key(a, &a.chain_id), (a.x, a.y, a.z)))
+        .collect();
 
-        for j in (i + 1)..n {
-            let ref_j = &ref_coords[j];
-            let model_j = &model_coords[j];
+    // Chains are paired by ID. When no atom pairs up that way (the chains are
+    // named differently), chains are paired in order of appearance.
+    if !reference_atoms
+        .iter()
+        .any(|a| model_positions.contains_key(&key(a, &a.chain_id)))
+    {
+        let reference_chains = chain_order(&reference_atoms);
+        let renamed: HashMap<&str, &str> = chain_order(&model_atoms)
+            .into_iter()
+            .zip(reference_chains)
+            .collect();
+        model_positions = model_atoms
+            .iter()
+            .filter_map(|a| {
+                renamed
+                    .get(a.chain_id.as_str())
+                    .map(|chain| (key(a, chain), (a.x, a.y, a.z)))
+            })
+            .collect();
+        if !reference_atoms
+            .iter()
+            .any(|a| model_positions.contains_key(&key(a, &a.chain_id)))
+        {
+            return Err(PdbError::NoAtomsSelected(
+                "Model and reference have no atoms in common: residue numbers and atom names \
+                 must correspond"
+                    .to_string(),
+            ));
+        }
+    }
 
-            // Calculate reference distance
-            let d_ref = distance(&ref_i.1, &ref_j.1);
+    let mut atoms = Vec::with_capacity(reference_atoms.len());
+    let mut residues: Vec<(String, i32, String)> = Vec::new();
+    let mut last: Option<(&str, i32, Option<char>)> = None;
+    let mut residue_index: HashMap<(&str, i32, Option<char>), usize> = HashMap::new();
+    for atom in &reference_atoms {
+        let id = (atom.chain_id.as_str(), atom.residue_seq, atom.ins_code);
+        let residue = if last == Some(id) {
+            residues.len() - 1
+        } else {
+            *residue_index.entry(id).or_insert_with(|| {
+                residues.push((
+                    atom.chain_id.clone(),
+                    atom.residue_seq,
+                    atom.residue_name.clone(),
+                ));
+                residues.len() - 1
+            })
+        };
+        last = Some(id);
+        atoms.push(ReferenceAtom {
+            residue,
+            position: (atom.x, atom.y, atom.z),
+            model: model_positions.get(&key(atom, &atom.chain_id)).copied(),
+        });
+    }
 
-            // Skip pairs outside inclusion radius
-            if d_ref * d_ref > inclusion_radius_sq {
-                continue;
+    let mut prepared = Prepared { atoms, residues };
+    prepared.resolve_symmetric_atoms(&reference_atoms, options);
+    Ok(prepared)
+}
+
+impl Prepared {
+    /// For every residue with exchangeable atom names, uses the naming under
+    /// which the model keeps more of the reference distances from those atoms
+    /// to atoms of other residues that have no such ambiguity.
+    fn resolve_symmetric_atoms(&mut self, reference_atoms: &[&Atom], options: &LddtOptions) {
+        // Per residue: pairs of atom indices that may be exchanged.
+        let mut by_residue: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
+        let mut names: HashMap<(usize, &str), usize> = HashMap::new();
+        for (index, atom) in reference_atoms.iter().enumerate() {
+            if !symmetric_atom_pairs(&atom.residue_name).is_empty() {
+                names.insert((self.atoms[index].residue, atom.name.trim()), index);
             }
-
-            // Calculate model distance
-            let d_model = distance(&model_i.1, &model_j.1);
-            let diff = (d_ref - d_model).abs();
-
-            // Update statistics for residue i
-            let key_i = (ref_i.0.0.clone(), ref_i.0.1);
-            if let Some((preserved, total, _)) = residue_stats.get_mut(&key_i) {
-                for (k, threshold) in options.thresholds.iter().enumerate() {
-                    if diff < *threshold {
-                        preserved[k] += 1;
+        }
+        let mut ambiguous = vec![false; self.atoms.len()];
+        for (index, atom) in reference_atoms.iter().enumerate() {
+            let residue = self.atoms[index].residue;
+            for (first, second) in symmetric_atom_pairs(&atom.residue_name) {
+                if atom.name.trim() != *first {
+                    continue;
+                }
+                if let Some(&other) = names.get(&(residue, *second)) {
+                    if self.atoms[index].model.is_some() && self.atoms[other].model.is_some() {
+                        by_residue.entry(residue).or_default().push((index, other));
+                        ambiguous[index] = true;
+                        ambiguous[other] = true;
                     }
                 }
-                *total += 1;
             }
+        }
 
-            // Update statistics for residue j
-            let key_j = (ref_j.0.0.clone(), ref_j.0.1);
-            if let Some((preserved, total, _)) = residue_stats.get_mut(&key_j) {
-                for (k, threshold) in options.thresholds.iter().enumerate() {
-                    if diff < *threshold {
-                        preserved[k] += 1;
+        let mut swaps: Vec<(usize, usize)> = Vec::new();
+        for pairs in by_residue.values() {
+            let residue = self.atoms[pairs[0].0].residue;
+            let mut kept = 0usize;
+            let mut kept_swapped = 0usize;
+            for &(a, b) in pairs {
+                for (index, swapped) in [(a, b), (b, a)] {
+                    let reference = &self.atoms[index].position;
+                    let (Some(as_named), Some(exchanged)) =
+                        (self.atoms[index].model, self.atoms[swapped].model)
+                    else {
+                        continue;
+                    };
+                    for (other_index, other) in self.atoms.iter().enumerate() {
+                        if other.residue == residue || ambiguous[other_index] {
+                            continue;
+                        }
+                        let Some(other_model) = other.model else {
+                            continue;
+                        };
+                        let d_ref = distance(reference, &other.position);
+                        if d_ref > options.inclusion_radius {
+                            continue;
+                        }
+                        let diff = (d_ref - distance(&as_named, &other_model)).abs();
+                        let diff_swapped = (d_ref - distance(&exchanged, &other_model)).abs();
+                        for threshold in &options.thresholds {
+                            kept += usize::from(diff < *threshold);
+                            kept_swapped += usize::from(diff_swapped < *threshold);
+                        }
                     }
                 }
-                *total += 1;
+            }
+            if kept_swapped > kept {
+                swaps.extend(pairs.iter().copied());
+            }
+        }
+        for (a, b) in swaps {
+            let model_a = self.atoms[a].model;
+            self.atoms[a].model = self.atoms[b].model;
+            self.atoms[b].model = model_a;
+        }
+    }
+
+    /// Calls `visit(i, j, kept)` for every pair of reference atoms in
+    /// different residues within the inclusion radius. `kept[k]` says whether
+    /// the model keeps the distance within threshold `k`; a pair with an atom
+    /// the model lacks is kept at no threshold.
+    fn for_each_pair(&self, options: &LddtOptions, mut visit: impl FnMut(usize, usize, &[bool])) {
+        let mut kept = vec![false; options.thresholds.len()];
+        for (i, atom_i) in self.atoms.iter().enumerate() {
+            for (j, atom_j) in self.atoms.iter().enumerate().skip(i + 1) {
+                if atom_i.residue == atom_j.residue {
+                    continue;
+                }
+                let d_ref = distance(&atom_i.position, &atom_j.position);
+                if d_ref > options.inclusion_radius {
+                    continue;
+                }
+                match (&atom_i.model, &atom_j.model) {
+                    (Some(model_i), Some(model_j)) => {
+                        let diff = (d_ref - distance(model_i, model_j)).abs();
+                        for (k, threshold) in options.thresholds.iter().enumerate() {
+                            kept[k] = diff < *threshold;
+                        }
+                    }
+                    _ => kept.fill(false),
+                }
+                visit(i, j, &kept);
             }
         }
     }
 
-    // Convert to PerResidueLddt
-    let mut results: Vec<PerResidueLddt> = residue_stats
-        .into_iter()
-        .map(|(key, (preserved, total, residue_name))| {
-            let score = if total > 0 {
-                let per_threshold: Vec<f64> =
-                    preserved.iter().map(|&p| p as f64 / total as f64).collect();
-                per_threshold.iter().sum::<f64>() / num_thresholds as f64
-            } else {
-                1.0 // Perfect score if no pairs (isolated atom)
-            };
-
-            PerResidueLddt {
-                residue_id: key,
-                residue_name,
-                score,
-                num_pairs: total,
+    fn global(&self, options: &LddtOptions) -> LddtResult {
+        let mut preserved_counts = vec![0usize; options.thresholds.len()];
+        let mut total_pairs = 0usize;
+        self.for_each_pair(options, |_, _, kept| {
+            for (count, kept) in preserved_counts.iter_mut().zip(kept) {
+                *count += usize::from(*kept);
             }
-        })
-        .collect();
+            total_pairs += 1;
+        });
 
-    // Sort by chain_id then residue_seq
-    results.sort_by(|a, b| {
-        a.residue_id
-            .0
-            .cmp(&b.residue_id.0)
-            .then(a.residue_id.1.cmp(&b.residue_id.1))
-    });
+        let per_threshold_scores: Vec<f64> = if total_pairs > 0 {
+            preserved_counts
+                .iter()
+                .map(|&count| count as f64 / total_pairs as f64)
+                .collect()
+        } else {
+            vec![1.0; options.thresholds.len()] // Perfect score if no pairs
+        };
+        let score = if per_threshold_scores.is_empty() {
+            1.0
+        } else {
+            per_threshold_scores.iter().sum::<f64>() / per_threshold_scores.len() as f64
+        };
 
-    Ok(results)
+        LddtResult {
+            score,
+            num_pairs: total_pairs,
+            per_threshold_scores,
+            num_residues: self.residues.len(),
+        }
+    }
+
+    fn per_residue(&self, options: &LddtOptions) -> Vec<PerResidueLddt> {
+        let num_thresholds = options.thresholds.len();
+        // Per residue: distances kept (summed over thresholds) and pairs.
+        let mut stats = vec![(0usize, 0usize); self.residues.len()];
+        self.for_each_pair(options, |i, j, kept| {
+            let kept = kept.iter().filter(|k| **k).count();
+            for residue in [self.atoms[i].residue, self.atoms[j].residue] {
+                stats[residue].0 += kept;
+                stats[residue].1 += 1;
+            }
+        });
+
+        let mut results: Vec<PerResidueLddt> = self
+            .residues
+            .iter()
+            .zip(stats)
+            .map(|((chain, number, name), (kept, pairs))| PerResidueLddt {
+                residue_id: (chain.clone(), *number),
+                residue_name: name.clone(),
+                score: if pairs > 0 && num_thresholds > 0 {
+                    kept as f64 / (pairs * num_thresholds) as f64
+                } else {
+                    1.0 // Perfect score if no pairs (isolated atom)
+                },
+                num_pairs: pairs,
+            })
+            .collect();
+
+        // Sort by chain_id then residue_seq; residues that share a number
+        // (insertion codes) keep the order of the reference.
+        results.sort_by(|a, b| {
+            a.residue_id
+                .0
+                .cmp(&b.residue_id.0)
+                .then(a.residue_id.1.cmp(&b.residue_id.1))
+        });
+        results
+    }
 }
 
 #[cfg(test)]
@@ -702,18 +837,29 @@ mod tests {
 
     #[test]
     fn test_lddt_mismatched_structures() {
-        let structure1 = create_linear_structure(3.8);
-        let mut structure2 = create_linear_structure(3.8);
-        structure2.atoms.pop(); // Remove one atom
+        let complete = create_linear_structure(3.8);
+        let mut incomplete = create_linear_structure(3.8);
+        incomplete.atoms.pop(); // Remove one atom
 
+        // An atom the model lacks counts against it.
         let result = calculate_lddt(
-            &structure1,
-            &structure2,
+            &incomplete,
+            &complete,
             AtomSelection::CaOnly,
             LddtOptions::default(),
-        );
+        )
+        .unwrap();
+        assert!(result.score < 1.0);
 
-        assert!(matches!(result, Err(PdbError::AtomCountMismatch { .. })));
+        // An atom the reference lacks is not scored.
+        let result = calculate_lddt(
+            &complete,
+            &incomplete,
+            AtomSelection::CaOnly,
+            LddtOptions::default(),
+        )
+        .unwrap();
+        assert!((result.score - 1.0).abs() < 1e-10);
     }
 
     #[test]

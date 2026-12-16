@@ -383,9 +383,13 @@ fn test_lddt_mismatched_structures() {
         .unwrap();
     structure2.atoms.retain(|a| a.residue_seq != target_residue);
 
-    let result = structure1.lddt_to(&structure2);
+    // A model that lacks a residue of the reference scores below 1.
+    let result = structure2.lddt_to(&structure1).unwrap();
+    assert!(result.score < 1.0, "lDDT {}", result.score);
 
-    assert!(result.is_err(), "Mismatched structures should return error");
+    // A residue the reference lacks is not scored.
+    let result = structure1.lddt_to(&structure2).unwrap();
+    assert!((result.score - 1.0).abs() < 1e-10, "lDDT {}", result.score);
 }
 
 // ============================================================================
@@ -455,4 +459,207 @@ fn test_lddt_vs_rmsd_translated() {
         (lddt.score - 1.0).abs() < 1e-10,
         "LDDT should be 1.0 for translated structure"
     );
+}
+
+// ============================================================================
+// lDDT definition (as implemented by OpenStructure)
+// ============================================================================
+
+fn ubiquitin() -> PdbStructure {
+    parse_pdb_file(get_test_file("1UBQ.pdb")).expect("Failed to parse 1UBQ.pdb")
+}
+
+fn all_atom_lddt(model: &PdbStructure, reference: &PdbStructure) -> pdbrust::geometry::LddtResult {
+    model
+        .lddt_to_with_options(reference, AtomSelection::AllAtoms, LddtOptions::default())
+        .unwrap()
+}
+
+/// Exchanges the positions of two atoms of a residue.
+fn swap_positions(structure: &mut PdbStructure, residue_seq: i32, first: &str, second: &str) {
+    let find = |s: &PdbStructure, name: &str| {
+        s.atoms
+            .iter()
+            .position(|a| a.residue_seq == residue_seq && a.name.trim() == name)
+            .unwrap()
+    };
+    let (i, j) = (find(structure, first), find(structure, second));
+    let (a, b) = (structure.atoms[i].clone(), structure.atoms[j].clone());
+    (
+        structure.atoms[i].x,
+        structure.atoms[i].y,
+        structure.atoms[i].z,
+    ) = (b.x, b.y, b.z);
+    (
+        structure.atoms[j].x,
+        structure.atoms[j].y,
+        structure.atoms[j].z,
+    ) = (a.x, a.y, a.z);
+}
+
+#[test]
+fn test_lddt_pairs_atoms_by_identity_not_by_position_in_the_file() {
+    let reference = ubiquitin();
+    let mut model = reference.clone();
+    model.atoms.reverse();
+
+    let result = all_atom_lddt(&model, &reference);
+
+    assert!((result.score - 1.0).abs() < 1e-10, "lDDT {}", result.score);
+}
+
+#[test]
+fn test_lddt_ignores_hydrogens() {
+    let reference = ubiquitin();
+    let expected = all_atom_lddt(&reference, &reference);
+
+    // The same hydrogen placed differently in model and reference.
+    let mut with_h = reference.clone();
+    let mut hydrogen = with_h.atoms[1].clone();
+    hydrogen.name = "HA".to_string();
+    hydrogen.element = "H".to_string();
+    hydrogen.x += 1.0;
+    with_h.atoms.insert(2, hydrogen.clone());
+    let mut model = reference.clone();
+    hydrogen.x += 6.0;
+    model.atoms.insert(2, hydrogen);
+
+    let result = all_atom_lddt(&model, &with_h);
+
+    assert_eq!(result.num_pairs, expected.num_pairs);
+    assert!((result.score - 1.0).abs() < 1e-10, "lDDT {}", result.score);
+}
+
+#[test]
+fn test_lddt_leaves_out_pairs_within_a_residue() {
+    let mut structure = ubiquitin();
+    structure
+        .atoms
+        .retain(|a| a.chain_id == "A" && !a.is_hetatm && a.residue_seq <= 2);
+    let first = structure
+        .atoms
+        .iter()
+        .filter(|a| a.residue_seq == 1)
+        .count();
+    let second = structure
+        .atoms
+        .iter()
+        .filter(|a| a.residue_seq == 2)
+        .count();
+
+    let result = all_atom_lddt(&structure, &structure);
+
+    // MET 1 and GLN 2 lie within 15 A of each other, so every pair between
+    // them counts and none within either.
+    assert_eq!(result.num_pairs, first * second);
+}
+
+#[test]
+fn test_lddt_accepts_either_naming_of_symmetric_atoms() {
+    let reference = ubiquitin();
+    let mut model = reference.clone();
+    // ASP 21, GLU 24, PHE 45 (ring flip), LEU 8, VAL 5, ARG 42
+    swap_positions(&mut model, 21, "OD1", "OD2");
+    swap_positions(&mut model, 24, "OE1", "OE2");
+    swap_positions(&mut model, 45, "CD1", "CD2");
+    swap_positions(&mut model, 45, "CE1", "CE2");
+    swap_positions(&mut model, 8, "CD1", "CD2");
+    swap_positions(&mut model, 5, "CG1", "CG2");
+    swap_positions(&mut model, 42, "NH1", "NH2");
+
+    let result = all_atom_lddt(&model, &reference);
+
+    assert!((result.score - 1.0).abs() < 1e-10, "lDDT {}", result.score);
+
+    // Atoms that are not equivalent are still told apart.
+    let mut wrong = reference.clone();
+    swap_positions(&mut wrong, 13, "CG1", "CD1"); // ILE 13
+    assert!(all_atom_lddt(&wrong, &reference).score < 1.0);
+}
+
+#[test]
+fn test_lddt_counts_atoms_missing_from_the_model_as_not_kept() {
+    let reference = ubiquitin();
+    let mut model = reference.clone();
+    model
+        .atoms
+        .retain(|a| a.residue_seq != 45 || matches!(a.name.trim(), "N" | "CA" | "C" | "O"));
+
+    let result = all_atom_lddt(&model, &reference);
+    let complete = all_atom_lddt(&reference, &reference);
+
+    assert_eq!(result.num_pairs, complete.num_pairs);
+    assert!(
+        result.score < 1.0 && result.score > 0.9,
+        "lDDT {}",
+        result.score
+    );
+
+    // Atoms missing from the reference are not scored.
+    let reversed = all_atom_lddt(&reference, &model);
+    assert!((reversed.score - 1.0).abs() < 1e-10);
+}
+
+#[test]
+fn test_lddt_leaves_out_the_terminal_oxygen() {
+    let mut reference = ubiquitin();
+    let mut oxt = reference
+        .atoms
+        .iter()
+        .find(|a| a.residue_seq == 76 && a.name.trim() == "O")
+        .unwrap()
+        .clone();
+    oxt.name = "OXT".to_string();
+    oxt.x += 1.5;
+    reference.atoms.push(oxt);
+    let mut model = reference.clone();
+    model.atoms.pop();
+
+    let result = all_atom_lddt(&model, &reference);
+
+    assert!((result.score - 1.0).abs() < 1e-10, "lDDT {}", result.score);
+}
+
+#[test]
+fn test_lddt_pairs_chains_in_order_when_they_are_named_differently() {
+    let reference = ubiquitin();
+    let mut model = reference.clone();
+    for atom in &mut model.atoms {
+        if atom.chain_id == "A" {
+            atom.chain_id = "X".to_string();
+        }
+    }
+
+    let result = model.lddt_to(&reference).unwrap();
+
+    assert!((result.score - 1.0).abs() < 1e-10, "lDDT {}", result.score);
+}
+
+#[test]
+fn test_lddt_fails_when_no_atom_corresponds() {
+    let reference = ubiquitin();
+    let mut model = reference.clone();
+    for atom in &mut model.atoms {
+        atom.residue_seq += 1000;
+    }
+
+    assert!(model.lddt_to(&reference).is_err());
+}
+
+#[test]
+fn test_per_residue_lddt_follows_the_same_rules() {
+    let reference = ubiquitin();
+    let mut model = reference.clone();
+    swap_positions(&mut model, 21, "OD1", "OD2");
+    model.atoms.reverse();
+
+    let per_residue = model
+        .per_residue_lddt_to_with_options(
+            &reference,
+            AtomSelection::AllAtoms,
+            LddtOptions::default(),
+        )
+        .unwrap();
+
+    assert!(per_residue.iter().all(|r| (r.score - 1.0).abs() < 1e-10));
 }
