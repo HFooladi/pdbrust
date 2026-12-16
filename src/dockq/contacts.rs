@@ -8,8 +8,16 @@ use std::collections::HashSet;
 use crate::core::PdbStructure;
 use crate::records::Atom;
 
-/// A residue key for contact identification: (chain_id, residue_seq).
-pub type ResidueKey = (String, i32);
+/// A residue key for contact identification: (chain_id, residue_seq, insertion code).
+///
+/// The insertion code is part of the identity: residues 52 and 52A (common in
+/// antibodies and proteases) are different residues.
+pub type ResidueKey = (String, i32, Option<char>);
+
+/// The key of the residue an atom belongs to.
+pub(crate) fn residue_key(atom: &Atom) -> ResidueKey {
+    (atom.chain_id.clone(), atom.residue_seq, atom.ins_code)
+}
 
 /// A contact pair between two residues from different chains.
 pub type ContactPair = (ResidueKey, ResidueKey);
@@ -63,8 +71,8 @@ pub fn find_interface_contacts(
             let dist_sq = dx * dx + dy * dy + dz * dz;
 
             if dist_sq < threshold_sq {
-                let key_a = (atom_a.chain_id.clone(), atom_a.residue_seq);
-                let key_b = (atom_b.chain_id.clone(), atom_b.residue_seq);
+                let key_a = residue_key(atom_a);
+                let key_b = residue_key(atom_b);
                 // Normalize order: smaller chain first
                 let pair = if key_a <= key_b {
                     (key_a, key_b)
@@ -206,8 +214,8 @@ pub fn find_interface_residues(
             let dist_sq = dx * dx + dy * dy + dz * dz;
 
             if dist_sq < threshold_sq {
-                interface_residues.insert((atom_a.chain_id.clone(), atom_a.residue_seq));
-                interface_residues.insert((atom_b.chain_id.clone(), atom_b.residue_seq));
+                interface_residues.insert(residue_key(atom_a));
+                interface_residues.insert(residue_key(atom_b));
             }
         }
     }
@@ -278,15 +286,15 @@ mod tests {
     #[test]
     fn test_compare_identical_contacts() {
         let mut contacts = HashSet::new();
-        contacts.insert((("A".to_string(), 1), ("B".to_string(), 1)));
-        contacts.insert((("A".to_string(), 2), ("B".to_string(), 2)));
+        contacts.insert((("A".to_string(), 1, None), ("B".to_string(), 1, None)));
+        contacts.insert((("A".to_string(), 2, None), ("B".to_string(), 2, None)));
 
         // Identity mapping
         let mut mapping = std::collections::HashMap::new();
-        mapping.insert(("A".to_string(), 1), ("A".to_string(), 1));
-        mapping.insert(("A".to_string(), 2), ("A".to_string(), 2));
-        mapping.insert(("B".to_string(), 1), ("B".to_string(), 1));
-        mapping.insert(("B".to_string(), 2), ("B".to_string(), 2));
+        mapping.insert(("A".to_string(), 1, None), ("A".to_string(), 1, None));
+        mapping.insert(("A".to_string(), 2, None), ("A".to_string(), 2, None));
+        mapping.insert(("B".to_string(), 1, None), ("B".to_string(), 1, None));
+        mapping.insert(("B".to_string(), 2, None), ("B".to_string(), 2, None));
 
         let result = compare_contacts(&contacts, &contacts, &mapping);
         assert!((result.fnat - 1.0).abs() < 1e-10);
@@ -306,10 +314,10 @@ mod tests {
 
         let iface = find_interface_residues(&structure, "A", "B", 10.0);
         // A:1 is within 4.0 of B:1, A:2 is within 0.2 of B:1
-        assert!(iface.contains(&("A".to_string(), 1)));
-        assert!(iface.contains(&("A".to_string(), 2)));
-        assert!(iface.contains(&("B".to_string(), 1)));
+        assert!(iface.contains(&("A".to_string(), 1, None)));
+        assert!(iface.contains(&("A".to_string(), 2, None)));
+        assert!(iface.contains(&("B".to_string(), 1, None)));
         // B:2 is 20 A away from everything in A
-        assert!(!iface.contains(&("B".to_string(), 2)));
+        assert!(!iface.contains(&("B".to_string(), 2, None)));
     }
 }

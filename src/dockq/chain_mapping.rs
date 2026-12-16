@@ -13,24 +13,12 @@ use super::sequence_align::{AlignmentParams, align_sequences, sequence_identity}
 
 /// Extract the amino acid sequence for a chain from atom records.
 ///
-/// Returns residue names in order of residue sequence number, deduplicating
-/// by residue_seq.
+/// Returns residue names in the order the residues appear in the structure.
 pub fn extract_chain_sequence(structure: &PdbStructure, chain_id: &str) -> Vec<String> {
-    let mut residues: Vec<(i32, String)> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-
-    for atom in &structure.atoms {
-        if atom.chain_id == chain_id
-            && !atom.is_hetatm
-            && atom.name.trim() == "CA"
-            && seen.insert(atom.residue_seq)
-        {
-            residues.push((atom.residue_seq, atom.residue_name.clone()));
-        }
-    }
-
-    residues.sort_by_key(|(seq, _)| *seq);
-    residues.into_iter().map(|(_, name)| name).collect()
+    extract_residues_with_seq(structure, chain_id)
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect()
 }
 
 /// Find the best chain mapping between model and native structures.
@@ -101,6 +89,119 @@ pub fn find_chain_mapping(
     Ok(mapping)
 }
 
+/// Chain mappings worth scoring when the sequences alone do not decide.
+///
+/// Chains with (nearly) the same sequence, as in a homo-oligomer, can be
+/// paired in several ways, and the pairing changes the score. This returns
+/// every assignment in which each model chain is paired with a native chain
+/// whose sequence identity is within [`EQUIVALENT_IDENTITY_MARGIN`] of that
+/// model chain's best match. The first entry is the mapping
+/// [`find_chain_mapping`] returns.
+///
+/// When there are more than [`MAX_CANDIDATE_MAPPINGS`] such assignments only
+/// that first mapping is returned.
+pub fn candidate_chain_mappings(
+    model: &PdbStructure,
+    native: &PdbStructure,
+) -> Result<Vec<Vec<(String, String)>>, PdbError> {
+    let default_mapping = find_chain_mapping(model, native)?;
+
+    let sequences = |structure: &PdbStructure| -> Vec<(String, Vec<String>)> {
+        structure
+            .get_chain_ids()
+            .into_iter()
+            .map(|c| {
+                let sequence = extract_chain_sequence(structure, &c);
+                (c, sequence)
+            })
+            .filter(|(_, seq)| !seq.is_empty())
+            .collect()
+    };
+    let model_seqs = sequences(model);
+    let native_seqs = sequences(native);
+
+    // For each model chain, the native chains it could stand for.
+    let choices: Vec<Vec<usize>> = model_seqs
+        .iter()
+        .map(|(_, model_seq)| {
+            let identity: Vec<f64> = native_seqs
+                .iter()
+                .map(|(_, native_seq)| sequence_identity(model_seq, native_seq))
+                .collect();
+            let best = identity.iter().cloned().fold(0.0, f64::max);
+            (0..native_seqs.len())
+                .filter(|&j| identity[j] > 0.0 && identity[j] >= best - EQUIVALENT_IDENTITY_MARGIN)
+                .collect()
+        })
+        .collect();
+
+    let mut assignments: Vec<Vec<Option<usize>>> = Vec::new();
+    let mut current: Vec<Option<usize>> = Vec::new();
+    let mut used = vec![false; native_seqs.len()];
+    let complete = enumerate_assignments(&choices, &mut current, &mut used, &mut assignments);
+
+    let mut mappings = vec![default_mapping];
+    if complete {
+        for assignment in assignments {
+            let mapping: Vec<(String, String)> = assignment
+                .iter()
+                .enumerate()
+                .filter_map(|(i, j)| j.map(|j| (model_seqs[i].0.clone(), native_seqs[j].0.clone())))
+                .collect();
+            if !mapping.is_empty() && !mappings.contains(&mapping) {
+                mappings.push(mapping);
+            }
+        }
+    }
+    Ok(mappings)
+}
+
+/// Two native chains count as equivalent choices for a model chain when their
+/// sequence identities to it differ by no more than this.
+pub const EQUIVALENT_IDENTITY_MARGIN: f64 = 0.05;
+
+/// Most chain mappings scored when choosing one automatically.
+pub const MAX_CANDIDATE_MAPPINGS: usize = 5000;
+
+/// Depth-first enumeration of injective assignments. A model chain whose
+/// choices are all taken stays unassigned. Returns false when the limit is hit.
+fn enumerate_assignments(
+    choices: &[Vec<usize>],
+    current: &mut Vec<Option<usize>>,
+    used: &mut [bool],
+    out: &mut Vec<Vec<Option<usize>>>,
+) -> bool {
+    if current.len() == choices.len() {
+        if out.len() >= MAX_CANDIDATE_MAPPINGS {
+            return false;
+        }
+        out.push(current.clone());
+        return true;
+    }
+    let free: Vec<usize> = choices[current.len()]
+        .iter()
+        .copied()
+        .filter(|&j| !used[j])
+        .collect();
+    if free.is_empty() {
+        current.push(None);
+        let complete = enumerate_assignments(choices, current, used, out);
+        current.pop();
+        return complete;
+    }
+    for j in free {
+        used[j] = true;
+        current.push(Some(j));
+        let complete = enumerate_assignments(choices, current, used, out);
+        current.pop();
+        used[j] = false;
+        if !complete {
+            return false;
+        }
+    }
+    true
+}
+
 /// Build a residue-level mapping between model and native for a chain pair.
 ///
 /// Maps (model_chain, model_resid) -> (native_chain, native_resid) using
@@ -128,8 +229,10 @@ pub fn build_residue_mapping(
     let mut mapping = HashMap::new();
     for (i, opt_j) in alignment.mapping.iter().enumerate() {
         if let Some(j) = opt_j {
-            let model_key = (model_chain.to_string(), model_residues[i].0);
-            let native_key = (native_chain.to_string(), native_residues[*j].0);
+            let (model_seq, model_icode) = model_residues[i].0;
+            let (native_seq, native_icode) = native_residues[*j].0;
+            let model_key = (model_chain.to_string(), model_seq, model_icode);
+            let native_key = (native_chain.to_string(), native_seq, native_icode);
             mapping.insert(model_key, native_key);
         }
     }
@@ -137,8 +240,13 @@ pub fn build_residue_mapping(
     mapping
 }
 
-/// Extract residues with their sequence numbers for a chain.
-fn extract_residues_with_seq(structure: &PdbStructure, chain_id: &str) -> Vec<(i32, String)> {
+/// Extract the residues of a chain, with residue number and insertion code,
+/// in the order they appear. Residue numbers need not increase along a chain
+/// and insertion codes distinguish residues that share a number.
+fn extract_residues_with_seq(
+    structure: &PdbStructure,
+    chain_id: &str,
+) -> Vec<((i32, Option<char>), String)> {
     let mut residues = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
@@ -146,13 +254,12 @@ fn extract_residues_with_seq(structure: &PdbStructure, chain_id: &str) -> Vec<(i
         if atom.chain_id == chain_id
             && !atom.is_hetatm
             && atom.name.trim() == "CA"
-            && seen.insert(atom.residue_seq)
+            && seen.insert((atom.residue_seq, atom.ins_code))
         {
-            residues.push((atom.residue_seq, atom.residue_name.clone()));
+            residues.push(((atom.residue_seq, atom.ins_code), atom.residue_name.clone()));
         }
     }
 
-    residues.sort_by_key(|(seq, _)| *seq);
     residues
 }
 
@@ -349,8 +456,8 @@ mod tests {
         let mapping = build_residue_mapping(&structure, &structure, "A", "A");
         assert_eq!(mapping.len(), 3);
         assert_eq!(
-            mapping.get(&("A".to_string(), 1)),
-            Some(&("A".to_string(), 1))
+            mapping.get(&("A".to_string(), 1, None)),
+            Some(&("A".to_string(), 1, None))
         );
     }
 
