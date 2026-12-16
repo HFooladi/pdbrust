@@ -213,14 +213,20 @@ disulf1 disulf B CYS 2 ? 1_555 B CYS 9 A 1_555 B CYS 22 B CYS 30 2.03
 metalc1 metalc B CYS 3 ? 1_555 D ZN 1 ? 1_555 B CYS 23 B ZN 601 2.30
 disulf2 DISULF B CYS 4 ? 1_555 E CYS 4 ? 2_655 B CYS 24 E CYS 24 2.07
 "#;
-    let structure = parse_mmcif_string(mmcif_content).unwrap();
+    let structure = parse_mmcif_string_with_ids(mmcif_content, MmcifIds::Label).unwrap();
     assert_eq!(structure.ssbonds.len(), 2);
 
-    // Label numbering wins, matching how `_atom_site` rows are converted.
+    // The bond ends use the same identifiers as the `_atom_site` rows.
     let bond1 = &structure.ssbonds[0];
     assert_eq!(bond1.serial, 1);
     assert_eq!((bond1.chain1_id.as_str(), bond1.residue1_seq), ("B", 2));
     assert_eq!((bond1.chain2_id.as_str(), bond1.residue2_seq), ("B", 9));
+
+    let author = parse_mmcif_string(mmcif_content).unwrap();
+    let bond1 = &author.ssbonds[0];
+    assert_eq!((bond1.chain1_id.as_str(), bond1.residue1_seq), ("B", 22));
+    assert_eq!((bond1.chain2_id.as_str(), bond1.residue2_seq), ("B", 30));
+    assert_eq!((bond1.icode1, bond1.icode2), (None, Some('A')));
     assert_eq!((bond1.icode1, bond1.icode2), (None, Some('A')));
     assert!((bond1.length - 2.03).abs() < 1e-9);
 
@@ -1171,25 +1177,44 @@ fn test_mmcif_single_model_file_leaves_models_empty() {
 // gemmi reads from the same file.
 
 #[test]
-fn test_mmcif_label_ids_are_still_the_default() {
+fn test_mmcif_author_ids_are_the_default() {
     let default = parse_mmcif_file("examples/pdb_files/5HH6.cif").unwrap();
-    let label = parse_mmcif_file_with_ids("examples/pdb_files/5HH6.cif", MmcifIds::Label).unwrap();
+    let author =
+        parse_mmcif_file_with_ids("examples/pdb_files/5HH6.cif", MmcifIds::Author).unwrap();
 
+    assert_eq!(MmcifIds::default(), MmcifIds::Author);
     assert_eq!(default.atoms[0].chain_id, "A");
-    assert_eq!(default.atoms[0].residue_seq, 4);
-    assert_eq!(default.get_chain_ids(), ["A", "B", "C", "D", "E", "F"]);
+    assert_eq!(default.atoms[0].residue_seq, 24);
+    assert_eq!(default.get_chain_ids(), ["A"]);
     let ids = |s: &PdbStructure| -> Vec<(String, i32)> {
         s.atoms
             .iter()
             .map(|a| (a.chain_id.clone(), a.residue_seq))
             .collect()
     };
-    assert_eq!(ids(&default), ids(&label));
+    assert_eq!(ids(&default), ids(&author));
+    // Auto-detection follows the same default.
+    let detected = parse_structure_file("examples/pdb_files/5HH6.cif").unwrap();
+    assert_eq!(ids(&default), ids(&detected));
+}
+
+#[test]
+fn test_mmcif_label_ids_on_request() {
+    let label = parse_mmcif_file_with_ids("examples/pdb_files/5HH6.cif", MmcifIds::Label).unwrap();
+
+    assert_eq!(label.atoms[0].chain_id, "A");
+    assert_eq!(label.atoms[0].residue_seq, 4);
+    assert_eq!(label.get_chain_ids(), ["A", "B", "C", "D", "E", "F"]);
+    assert_eq!(label.ssbonds.len(), 1);
+    assert_eq!(
+        (label.ssbonds[0].residue1_seq, label.ssbonds[0].residue2_seq),
+        (220, 248)
+    );
 }
 
 #[test]
 fn test_mmcif_author_ids() {
-    let label = parse_mmcif_file("examples/pdb_files/5HH6.cif").unwrap();
+    let label = parse_mmcif_file_with_ids("examples/pdb_files/5HH6.cif", MmcifIds::Label).unwrap();
     let author =
         parse_mmcif_file_with_ids("examples/pdb_files/5HH6.cif", MmcifIds::Author).unwrap();
 

@@ -27,9 +27,10 @@ pub fn parse_pdb_file(path: PathBuf) -> PyResult<PyPdbStructure> {
 ///
 /// Args:
 ///     path: Path to the mmCIF file (str or os.PathLike)
-///     author_ids: If True, chain IDs and residue numbers are the author
-///         identifiers (auth_asym_id / auth_seq_id), as in the PDB-format
-///         file of the same entry. Default False: label identifiers.
+///     author_ids: If True (the default), chain IDs and residue numbers are
+///         the author identifiers (auth_asym_id / auth_seq_id), as in the
+///         PDB-format file of the same entry. If False, the label
+///         identifiers assigned by the PDB, which pdbrust 0.7 and earlier read.
 ///
 /// Returns:
 ///     PdbStructure object
@@ -38,7 +39,7 @@ pub fn parse_pdb_file(path: PathBuf) -> PyResult<PyPdbStructure> {
 ///     OSError: If the file cannot be read (FileNotFoundError if it does not exist)
 ///     ValueError: If file format is invalid
 #[pyfunction]
-#[pyo3(signature = (path, *, author_ids=false))]
+#[pyo3(signature = (path, *, author_ids=true))]
 pub fn parse_mmcif_file(path: PathBuf, author_ids: bool) -> PyResult<PyPdbStructure> {
     let ids = if author_ids {
         pdbrust::MmcifIds::Author
@@ -92,9 +93,10 @@ pub fn parse_pdb_string(content: &str) -> PyResult<PyPdbStructure> {
 ///
 /// Args:
 ///     content: mmCIF format string content
-///     author_ids: If True, chain IDs and residue numbers are the author
-///         identifiers (auth_asym_id / auth_seq_id), as in the PDB-format
-///         file of the same entry. Default False: label identifiers.
+///     author_ids: If True (the default), chain IDs and residue numbers are
+///         the author identifiers (auth_asym_id / auth_seq_id), as in the
+///         PDB-format file of the same entry. If False, the label
+///         identifiers assigned by the PDB, which pdbrust 0.7 and earlier read.
 ///
 /// Returns:
 ///     PdbStructure object
@@ -102,7 +104,7 @@ pub fn parse_pdb_string(content: &str) -> PyResult<PyPdbStructure> {
 /// Raises:
 ///     ValueError: If format is invalid
 #[pyfunction]
-#[pyo3(signature = (content, *, author_ids=false))]
+#[pyo3(signature = (content, *, author_ids=true))]
 pub fn parse_mmcif_string(content: &str, author_ids: bool) -> PyResult<PyPdbStructure> {
     let ids = if author_ids {
         pdbrust::MmcifIds::Author
@@ -137,9 +139,10 @@ pub fn parse_gzip_pdb_file(path: PathBuf) -> PyResult<PyPdbStructure> {
 ///
 /// Args:
 ///     path: Path to the gzip-compressed mmCIF file (.cif.gz)
-///     author_ids: If True, chain IDs and residue numbers are the author
-///         identifiers (auth_asym_id / auth_seq_id), as in the PDB-format
-///         file of the same entry. Default False: label identifiers.
+///     author_ids: If True (the default), chain IDs and residue numbers are
+///         the author identifiers (auth_asym_id / auth_seq_id), as in the
+///         PDB-format file of the same entry. If False, the label
+///         identifiers assigned by the PDB, which pdbrust 0.7 and earlier read.
 ///
 /// Returns:
 ///     PdbStructure object
@@ -149,7 +152,7 @@ pub fn parse_gzip_pdb_file(path: PathBuf) -> PyResult<PyPdbStructure> {
 ///     ValueError: If file format is invalid
 #[cfg(feature = "gzip")]
 #[pyfunction]
-#[pyo3(signature = (path, *, author_ids=false))]
+#[pyo3(signature = (path, *, author_ids=true))]
 pub fn parse_gzip_mmcif_file(path: PathBuf, author_ids: bool) -> PyResult<PyPdbStructure> {
     let ids = if author_ids {
         pdbrust::MmcifIds::Author
