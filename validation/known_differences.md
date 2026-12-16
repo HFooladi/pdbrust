@@ -59,3 +59,30 @@ adjacent in the list across a chain boundary.
 - 4 of 600 entries make mkdssp 4.6.1 stop with an error while reading the mmCIF file (2VUF, 3LG3, 5NL2, 8YX0),
   and 47 have no protein residues.
 - Accessibility, bridge partners, sheet labels and H-bond energies.
+
+## DockQ vs DockQ 2.1.3 (manifest `dockq_v1`, 900 synthetic decoys, and DockQ's four example pairs)
+
+### Open — to be fixed
+
+Baseline `results/main-88f5e41/dockq.csv`. With the chain correspondence given to both tools, DockQ is within
+0.01 of DockQ v2 for 706 of 900 decoys (78.4%) and in the same quality class for 843 (93.7%). fnat and iRMSD
+agree for most decoys; LRMSD differs by up to 16.5 Å.
+
+- **LRMSD when the two chains have the same number of residues.** The receptor (the chain that is superposed)
+  should be the larger chain; with equal sizes DockQ v2 takes the second chain and pdbrust the first. LRMSD is
+  not symmetric, so the values differ. This is most of the 194 decoys outside 0.01.
+- **Insertion codes.** Residues are identified by chain and number only, so residue 52 and 52A are treated as
+  one. Contacts, interface residues and the residue correspondence are wrong for chains that have insertion
+  codes (antibodies, proteases): 6 of the 10 manifest entries with insertion codes are outside 0.01, with fnat
+  off by up to 0.11 and iRMSD by up to 1.06 Å.
+- **Chain correspondence chosen from sequence alone.** For chains with the same sequence (homo-oligomers) the
+  order in the file decides. On DockQ's 1A2K example, where the model lists its two identical chains in the other
+  order, pdbrust reports a total of 0.335 where DockQ v2 reports 0.653.
+
+### Not compared
+
+- Real docking or structure-prediction models (CAPRI, CASP, AlphaFold-Multimer). The decoys are rigid-body moves
+  of native chains plus noise.
+- Models that lack residues or atoms present in the native, models with a different sequence, complexes with
+  nucleic acids or small molecules, and DockQ's peptide mode.
+- fnonnat, F1 and the clash count.

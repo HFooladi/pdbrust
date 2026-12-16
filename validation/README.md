@@ -11,7 +11,7 @@ README, the documentation or a publication should come from a file under `result
 | PDB file vs mmCIF file of the same entry (SEQRES, disulfides) | pdbrust itself | `run_consistency.py` | available |
 | Secondary structure (DSSP) | mkdssp | `run_dssp.py` | available |
 | lDDT | OpenStructure | — | planned |
-| DockQ | DockQ v2 | — | planned |
+| DockQ | DockQ v2 | `run_dockq.py` | available |
 | Ligand pose checks | PoseBusters | — | planned |
 | Interactions | PLIP | — | planned |
 
@@ -41,6 +41,22 @@ validation/.venv/bin/python validation/run_dssp.py --label <version>-<commit> \
 
 `manifests/dssp_v1.tsv` is 600 entries of the parser manifest (400 X-ray, 100 EM, 100 NMR, at most 100,000 atoms),
 so the parser comparison has to be run first to download the files.
+
+## Running the DockQ comparison
+
+```bash
+validation/.venv/bin/python validation/run_dockq.py --label <version>-<commit>
+```
+
+Two sets of model/native pairs are scored by pdbrust and by DockQ v2:
+
+- **Decoys.** `manifests/dockq_v1.tsv` lists 300 pairs of protein chains in contact, taken from X-ray entries of
+  the parser manifest (so the parser comparison has to be run first to download the files). For each, the smaller
+  chain is moved as a rigid body by three amounts (2° and 0.5 Å, 8° and 2 Å, 20° and 6 Å) and every atom gets
+  0.3 Å of noise, which gives 900 models from high quality to incorrect. Both tools are told which chain is which,
+  so only the scoring is compared. The decoys are synthetic: they show that the two programs compute the same
+  numbers from the same input, not how either behaves on real docking or structure-prediction models.
+- **DockQ's example pairs** in `tests/dockq_validation/`, where each tool chooses the chain correspondence itself.
 
 ## Layout
 
