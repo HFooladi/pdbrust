@@ -9,7 +9,7 @@ README, the documentation or a publication should come from a file under `result
 |-----------|-----------|--------|--------|
 | Parser (PDB and mmCIF) | gemmi | `run_parser.py` | available |
 | PDB file vs mmCIF file of the same entry (SEQRES, disulfides) | pdbrust itself | `run_consistency.py` | available |
-| DSSP | mkdssp | — | planned |
+| Secondary structure (DSSP) | mkdssp | `run_dssp.py` | available |
 | lDDT | OpenStructure | — | planned |
 | DockQ | DockQ v2 | — | planned |
 | Ligand pose checks | PoseBusters | — | planned |
@@ -29,6 +29,18 @@ validation/.venv/bin/python validation/summarize.py <version>-<commit>
 ```
 
 Use `--limit 20` for a quick check.
+
+## Running the secondary-structure comparison
+
+mkdssp is not on PyPI; install it with conda (`mamba create -p validation/data/mkdssp-env -c conda-forge dssp=4.6.1`).
+
+```bash
+validation/.venv/bin/python validation/run_dssp.py --label <version>-<commit> \
+    --mkdssp validation/data/mkdssp-env/bin/mkdssp
+```
+
+`manifests/dssp_v1.tsv` is 600 entries of the parser manifest (400 X-ray, 100 EM, 100 NMR, at most 100,000 atoms),
+so the parser comparison has to be run first to download the files.
 
 ## Layout
 
