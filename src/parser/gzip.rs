@@ -69,6 +69,17 @@ pub fn parse_gzip_mmcif_file<P: AsRef<Path>>(path: P) -> Result<PdbStructure, Pd
     crate::parser::mmcif::parse_mmcif_reader(reader)
 }
 
+/// Parse a gzip-compressed mmCIF file, choosing which identifiers fill chain
+/// IDs and residue numbers. See [`crate::parse_mmcif_file_with_ids`].
+pub fn parse_gzip_mmcif_file_with_ids<P: AsRef<Path>>(
+    path: P,
+    ids: crate::MmcifIds,
+) -> Result<PdbStructure, PdbError> {
+    let file = File::open(&path)?;
+    let reader = BufReader::new(GzDecoder::new(file));
+    crate::parser::mmcif::parse_mmcif_reader_with_ids(reader, ids)
+}
+
 /// Parse a gzip-compressed structure file with auto-detection.
 ///
 /// Automatically detects whether the compressed content is PDB or mmCIF format
@@ -184,6 +195,18 @@ mod tests {
         encoder.write_all(content.as_bytes()).unwrap();
         encoder.finish().unwrap();
         file
+    }
+
+    #[test]
+    fn test_parse_gzip_mmcif_with_ids() {
+        let content = std::fs::read_to_string("examples/pdb_files/5HH6.cif").unwrap();
+        let file = create_gzip_file(&content);
+
+        let author = parse_gzip_mmcif_file_with_ids(file.path(), crate::MmcifIds::Author).unwrap();
+        assert_eq!(author.atoms[0].residue_seq, 24);
+        let label = parse_gzip_mmcif_file_with_ids(file.path(), crate::MmcifIds::Label).unwrap();
+        assert_eq!(label.atoms[0].residue_seq, 4);
+        assert_eq!(author.atoms.len(), label.atoms.len());
     }
 
     #[test]

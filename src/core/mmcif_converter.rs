@@ -6,21 +6,56 @@ use crate::error::PdbError;
 use crate::records::{Atom, Model, Remark, SSBond, SeqRes};
 use std::collections::{HashMap, HashSet};
 
+/// Which mmCIF identifiers fill the chain ID and residue number of atoms,
+/// disulfide bonds and SEQRES records.
+///
+/// mmCIF files carry two sets of identifiers:
+///
+/// - **Label** identifiers (`label_asym_id`, `label_seq_id`) are assigned by the
+///   PDB: every polymer, ligand and water group gets its own chain ID, and
+///   residues are numbered from 1.
+/// - **Author** identifiers (`auth_asym_id`, `auth_seq_id`) are the ones the
+///   depositors chose. They are what the legacy PDB format holds, what
+///   publications quote, and what most other tools report.
+///
+/// The default is [`MmcifIds::Label`], which is what pdbrust has always used.
+/// Use [`MmcifIds::Author`] to get the same chain IDs and residue numbers as
+/// the PDB-format file of the same entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum MmcifIds {
+    /// `label_asym_id` and `label_seq_id` (`auth_seq_id` for ligands and
+    /// water, which have no `label_seq_id`).
+    #[default]
+    Label,
+    /// `auth_asym_id` and `auth_seq_id`, falling back to the label
+    /// identifiers where a file does not give them.
+    Author,
+}
+
 /// Converts mmCIF data to PdbStructure
 pub fn mmcif_to_pdb_structure(parser: &MmcifParser) -> Result<PdbStructure, PdbError> {
+    mmcif_to_pdb_structure_with_ids(parser, MmcifIds::Label)
+}
+
+/// Converts mmCIF data to PdbStructure, with the chosen identifiers.
+pub fn mmcif_to_pdb_structure_with_ids(
+    parser: &MmcifParser,
+    ids: MmcifIds,
+) -> Result<PdbStructure, PdbError> {
     let mut structure = PdbStructure::new();
 
     // Parse header and title information
     parse_header_info(parser, &mut structure)?;
 
     // Parse atoms from _atom_site category
-    parse_atoms(parser, &mut structure)?;
+    parse_atoms(parser, &mut structure, ids)?;
 
     // Parse sequence information from _entity_poly_seq
-    parse_sequences(parser, &mut structure)?;
+    parse_sequences(parser, &mut structure, ids)?;
 
     // Parse disulfide bonds from _struct_conn and _struct_disulfid
-    parse_disulfide_bonds(parser, &mut structure)?;
+    parse_disulfide_bonds(parser, &mut structure, ids)?;
 
     // Parse remarks/comments
     parse_remarks(parser, &mut structure)?;
@@ -84,7 +119,11 @@ fn parse_header_info(parser: &MmcifParser, structure: &mut PdbStructure) -> Resu
 }
 
 /// Parse atoms from _atom_site category
-fn parse_atoms(parser: &MmcifParser, structure: &mut PdbStructure) -> Result<(), PdbError> {
+fn parse_atoms(
+    parser: &MmcifParser,
+    structure: &mut PdbStructure,
+    ids: MmcifIds,
+) -> Result<(), PdbError> {
     let atom_site = match parser.get_category("atom_site") {
         Some(category) => category,
         None => return Ok(()), // No atoms found, not an error
@@ -107,7 +146,7 @@ fn parse_atoms(parser: &MmcifParser, structure: &mut PdbStructure) -> Result<(),
         });
 
     for row in atom_site.rows.iter() {
-        let atom = parse_atom_row(row, &col_indices)?;
+        let atom = parse_atom_row(row, &col_indices, ids)?;
 
         if let Some(col) = model_col {
             let serial: i32 = row.get(col).and_then(|n| n.parse().ok()).unwrap_or(1);
@@ -145,6 +184,7 @@ struct AtomColumnIndices {
     label_asym_id: usize,
     label_seq_id: usize,
     auth_seq_id: Option<usize>,
+    auth_asym_id: Option<usize>,
     pdbx_pdb_ins_code: Option<usize>,
     cartn_x: usize,
     cartn_y: usize,
@@ -177,6 +217,7 @@ fn get_atom_column_indices(category: &Category) -> Result<AtomColumnIndices, Pdb
         label_asym_id: find_required("label_asym_id")?,
         label_seq_id: find_required("label_seq_id")?,
         auth_seq_id: find_optional("auth_seq_id"),
+        auth_asym_id: find_optional("auth_asym_id"),
         pdbx_pdb_ins_code: find_optional("pdbx_PDB_ins_code"),
         cartn_x: find_required("Cartn_x")?,
         cartn_y: find_required("Cartn_y")?,
@@ -187,7 +228,30 @@ fn get_atom_column_indices(category: &Category) -> Result<AtomColumnIndices, Pdb
     })
 }
 
-fn parse_atom_row(row: &[String], indices: &AtomColumnIndices) -> Result<Atom, PdbError> {
+/// A value that is present: not `.` (inapplicable) or `?` (unknown).
+fn given(value: &str) -> Option<&str> {
+    (!value.is_empty() && value != "." && value != "?").then_some(value)
+}
+
+/// Reads an author residue number. Older files append the insertion code to
+/// the number (`52A`); it is returned separately.
+fn parse_author_seq(value: &str) -> Option<(i32, Option<char>)> {
+    if let Ok(number) = value.parse() {
+        return Some((number, None));
+    }
+    let icode = value
+        .chars()
+        .next_back()
+        .filter(|c| c.is_ascii_alphabetic())?;
+    let number = value[..value.len() - 1].parse().ok()?;
+    Some((number, Some(icode)))
+}
+
+fn parse_atom_row(
+    row: &[String],
+    indices: &AtomColumnIndices,
+    ids: MmcifIds,
+) -> Result<Atom, PdbError> {
     // Check row length against required indices
     let max_required = [
         indices.id,
@@ -235,9 +299,33 @@ fn parse_atom_row(row: &[String], indices: &AtomColumnIndices) -> Result<Atom, P
     };
 
     let residue_name = row[indices.label_comp_id].clone();
-    let chain_id = row[indices.label_asym_id].clone();
+    let author_chain = match ids {
+        MmcifIds::Author => indices
+            .auth_asym_id
+            .and_then(|idx| row.get(idx))
+            .and_then(|value| given(value)),
+        MmcifIds::Label => None,
+    };
+    let chain_id = author_chain
+        .unwrap_or(&row[indices.label_asym_id])
+        .to_string();
 
-    let residue_seq: i32 = {
+    let author_seq = match ids {
+        MmcifIds::Author => indices
+            .auth_seq_id
+            .and_then(|idx| row.get(idx))
+            .and_then(|value| given(value))
+            .map(|value| {
+                parse_author_seq(value)
+                    .ok_or_else(|| PdbError::ParseError(format!("Invalid auth_seq_id: {}", value)))
+            })
+            .transpose()?,
+        MmcifIds::Label => None,
+    };
+
+    let residue_seq: i32 = if let Some((number, _)) = author_seq {
+        number
+    } else {
         let label_seq = &row[indices.label_seq_id];
         if label_seq == "." || label_seq == "?" {
             // For non-polymer atoms (HETATM), label_seq_id is "." - use auth_seq_id
@@ -267,6 +355,7 @@ fn parse_atom_row(row: &[String], indices: &AtomColumnIndices) -> Result<Atom, P
     } else {
         None
     };
+    let ins_code = ins_code.or(author_seq.and_then(|(_, icode)| icode));
 
     let x: f64 = row[indices.cartn_x].parse().map_err(|_| {
         PdbError::ParseError(format!("Invalid x coordinate: {}", row[indices.cartn_x]))
@@ -316,7 +405,11 @@ fn parse_atom_row(row: &[String], indices: &AtomColumnIndices) -> Result<Atom, P
 }
 
 /// Parse sequence information from _entity_poly_seq
-fn parse_sequences(parser: &MmcifParser, structure: &mut PdbStructure) -> Result<(), PdbError> {
+fn parse_sequences(
+    parser: &MmcifParser,
+    structure: &mut PdbStructure,
+    ids: MmcifIds,
+) -> Result<(), PdbError> {
     let entity_poly_seq = match parser.get_category("entity_poly_seq") {
         Some(category) => category,
         None => return Ok(()), // No sequence information, not an error
@@ -356,7 +449,15 @@ fn parse_sequences(parser: &MmcifParser, structure: &mut PdbStructure) -> Result
 
     // Convert to SEQRES records
     // Map entity IDs to chain IDs using _struct_asym if available
-    let chain_mapping = get_entity_to_chain_mapping(parser);
+    let mut chain_mapping = get_entity_to_chain_mapping(parser);
+    if ids == MmcifIds::Author {
+        let author_chains = get_label_to_author_chain_mapping(parser);
+        for chain in chain_mapping.values_mut() {
+            if let Some(author) = author_chains.get(chain) {
+                *chain = author.clone();
+            }
+        }
+    }
 
     let mut serial = 1;
     for entity_id in entity_order {
@@ -388,6 +489,26 @@ fn parse_sequences(parser: &MmcifParser, structure: &mut PdbStructure) -> Result
 }
 
 /// Get mapping from entity ID to chain ID using _struct_asym
+/// Maps each label chain ID to the author chain ID its atoms carry.
+fn get_label_to_author_chain_mapping(parser: &MmcifParser) -> HashMap<String, String> {
+    let mut mapping = HashMap::new();
+
+    if let Some(atom_site) = parser.get_category("atom_site") {
+        let column = |name: &str| atom_site.headers.iter().position(|h| h == name);
+        if let (Some(label), Some(author)) = (column("label_asym_id"), column("auth_asym_id")) {
+            for row in &atom_site.rows {
+                if let (Some(label), Some(author)) = (row.get(label), row.get(author)) {
+                    if given(author).is_some() && !mapping.contains_key(label) {
+                        mapping.insert(label.clone(), author.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    mapping
+}
+
 fn get_entity_to_chain_mapping(parser: &MmcifParser) -> HashMap<String, String> {
     let mut mapping = HashMap::new();
 
@@ -416,12 +537,13 @@ fn get_entity_to_chain_mapping(parser: &MmcifParser) -> HashMap<String, String> 
 fn parse_disulfide_bonds(
     parser: &MmcifParser,
     structure: &mut PdbStructure,
+    ids: MmcifIds,
 ) -> Result<(), PdbError> {
     let mut bonds = Vec::new();
 
     if let Some(struct_disulfid) = parser.get_category("struct_disulfid") {
         for row in &struct_disulfid.rows {
-            if let Some(bond) = parse_disulfide_row(row, &struct_disulfid.headers)? {
+            if let Some(bond) = parse_disulfide_row(row, &struct_disulfid.headers, ids)? {
                 bonds.push(bond);
             }
         }
@@ -436,7 +558,7 @@ fn parse_disulfide_bonds(
             if !is_disulfide {
                 continue;
             }
-            if let Some(bond) = parse_disulfide_row(row, &struct_conn.headers)? {
+            if let Some(bond) = parse_disulfide_row(row, &struct_conn.headers, ids)? {
                 bonds.push(bond);
             }
         }
@@ -478,15 +600,26 @@ struct DisulfidePartner {
 /// has only author columns; non-polymer residues have no `label_seq_id`). Returns `Ok(None)` when a partner cannot be
 /// identified (missing columns, or `?`/`.` values), and an error for a residue
 /// number that is present but not an integer. The serial is set by the caller.
-fn parse_disulfide_row(row: &[String], headers: &[String]) -> Result<Option<SSBond>, PdbError> {
+fn parse_disulfide_row(
+    row: &[String],
+    headers: &[String],
+    ids: MmcifIds,
+) -> Result<Option<SSBond>, PdbError> {
     let value = |name: &str| -> Option<&str> {
         let i = headers.iter().position(|h| h == name)?;
         let v = row.get(i)?.as_str();
         (v != "?" && v != ".").then_some(v)
     };
     let id = |partner: u8, item: &str| {
-        value(&format!("ptnr{partner}_label_{item}"))
-            .or_else(|| value(&format!("ptnr{partner}_auth_{item}")))
+        let label = || value(&format!("ptnr{partner}_label_{item}"));
+        let author = || value(&format!("ptnr{partner}_auth_{item}"));
+        // The residue name is the same in both sets; chain and number follow
+        // the identifiers the atoms use.
+        if ids == MmcifIds::Author && item != "comp_id" {
+            author().or_else(label)
+        } else {
+            label().or_else(author)
+        }
     };
     let partner = |p: u8| -> Result<Option<DisulfidePartner>, PdbError> {
         let (Some(chain), Some(name), Some(seq)) =
@@ -494,10 +627,11 @@ fn parse_disulfide_row(row: &[String], headers: &[String]) -> Result<Option<SSBo
         else {
             return Ok(None);
         };
-        let seq: i32 = seq
-            .parse()
-            .map_err(|_| PdbError::ParseError(format!("Invalid residue sequence: {}", seq)))?;
-        let icode = value(&format!("pdbx_ptnr{p}_PDB_ins_code")).and_then(|s| s.chars().next());
+        let (seq, seq_icode) = parse_author_seq(seq)
+            .ok_or_else(|| PdbError::ParseError(format!("Invalid residue sequence: {}", seq)))?;
+        let icode = value(&format!("pdbx_ptnr{p}_PDB_ins_code"))
+            .and_then(|s| s.chars().next())
+            .or(seq_icode);
         // "1_555" -> 1555, the PDB SSBOND convention.
         let sym = value(&format!("ptnr{p}_symmetry"))
             .and_then(|s| s.replace('_', "").parse().ok())

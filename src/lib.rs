@@ -333,8 +333,9 @@ pub use ligand_quality::{AtomClash, LigandPoseReport};
 pub use core::PdbStructure;
 pub use error::PdbError;
 pub use parser::{
-    parse_mmcif_file, parse_mmcif_string, parse_pdb_file, parse_pdb_reader, parse_pdb_string,
-    parse_structure_file,
+    MmcifIds, parse_mmcif_file, parse_mmcif_file_with_ids, parse_mmcif_reader_with_ids,
+    parse_mmcif_string, parse_mmcif_string_with_ids, parse_pdb_file, parse_pdb_reader,
+    parse_pdb_string, parse_structure_file,
 };
 pub use records::{Atom, Conect, Model, Remark, Residue, SSBond, SeqRes};
 pub use writer::{write_mmcif, write_mmcif_file, write_mmcif_string, write_pdb, write_pdb_file};
@@ -342,8 +343,8 @@ pub use writer::{write_mmcif, write_mmcif_file, write_mmcif_string, write_pdb, w
 // Gzip parsing functions (requires "gzip" feature)
 #[cfg(feature = "gzip")]
 pub use parser::{
-    parse_gzip_mmcif_file, parse_gzip_mmcif_reader, parse_gzip_pdb_file, parse_gzip_pdb_reader,
-    parse_gzip_structure_file,
+    parse_gzip_mmcif_file, parse_gzip_mmcif_file_with_ids, parse_gzip_mmcif_reader,
+    parse_gzip_pdb_file, parse_gzip_pdb_reader, parse_gzip_structure_file,
 };
 
 // Gzip writing functions (requires "gzip" feature)
