@@ -41,6 +41,7 @@
 //! - `pdb`: Enabled by default, provides PDB format support
 //! - `mmcif`: Enabled by default, provides mmCIF format support
 
+mod conformers;
 pub mod mmcif;
 pub mod mmcif_converter;
 mod pdb;

@@ -1,0 +1,11 @@
+{
+  "component": "conformers",
+  "label": "primary-conformer",
+  "pdbrust": "0.7.1",
+  "pdbrust_git": "v0.7.1-15-g9633a20-dirty",
+  "gemmi": "0.7.5",
+  "python": "3.11.14",
+  "manifest": "parser_v1.tsv",
+  "entries": 1909,
+  "date": "2026-12-16"
+}

@@ -207,6 +207,26 @@ impl PyPdbStructure {
         self.inner.get_ca_coords(chain_id)
     }
 
+    /// One position per atom: the primary conformer
+    ///
+    /// Where a residue has alternate locations, the conformer with the highest
+    /// occupancy is kept (the first listed when occupancies are equal) and the
+    /// alternate-location code of the kept atoms is cleared. A structure
+    /// without alternate locations is returned unchanged.
+    ///
+    /// Returns:
+    ///     New PdbStructure with one position per atom
+    ///
+    /// Example:
+    ///     >>> primary = structure.primary_conformer()
+    ///     >>> len(primary.atoms) <= len(structure.atoms)
+    ///     True
+    fn primary_conformer(&self) -> PyPdbStructure {
+        PyPdbStructure {
+            inner: self.inner.primary_conformer(),
+        }
+    }
+
     /// Remove ligands, waters, and non-standard residues
     ///
     /// Returns:

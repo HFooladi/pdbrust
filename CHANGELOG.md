@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **DockQ: `pdbrust::dockq::ResidueKey` is `(chain, residue number, insertion code)`.** It was `(chain, residue number)`. Only code that names this type or builds such keys needs changing.
 
 ### Added
+- **`primary_conformer()`** (Rust and Python): the structure with one position per atom. Where a residue has alternate locations, the conformer with the highest mean occupancy is kept (the first listed on a tie) and the alternate-location code of the kept atoms is cleared; an atom with alternatives but none in the chosen conformer is kept once, at its highest occupancy. Parsing is unchanged and still keeps every alternate location. Checked on 1,909 PDB entries: the 537 with alternate locations keep exactly the atoms a second implementation of the rule (written on gemmi) keeps, no atom is kept twice, and the other 1,372 are returned unchanged. In 201 of the 537 the choice differs from simply taking the first alternate location.
 - `MmcifIds` and `parse_mmcif_file_with_ids`, `parse_mmcif_string_with_ids`, `parse_mmcif_reader_with_ids`, `parse_gzip_mmcif_file_with_ids`; Python keyword `author_ids` on `parse_mmcif_file`, `parse_mmcif_string` and `parse_gzip_mmcif_file`. They choose between author and label identifiers when reading mmCIF.
 
 ### Fixed

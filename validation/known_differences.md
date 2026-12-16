@@ -130,3 +130,15 @@ within 0.005 for 379 pairs. C-alpha lDDT is unchanged (395 pairs within 0.005). 
 - 4 pairs (2 entries) with insertion codes, which OpenStructure rejects when residues are paired by number.
 - Predicted models (CASP, AlphaFold), models with missing residues or atoms, complexes with nucleic acids or
   ligands, and OpenStructure's stereochemistry checks.
+
+## Primary conformer (`results/primary-conformer`, PDB-format files of `parser_v1`)
+
+No reference tool uses pdbrust's rule (highest mean occupancy per residue, first on a tie): gemmi keeps the first
+alternate location, Biopython chooses per atom. The check is therefore against the same rule written a second
+time on gemmi's data model, which tests the implementation and not the choice of rule. All 537 entries with
+alternate locations keep the same atoms; the number of atoms kept equals gemmi's in every entry; 6,180 atoms in
+201 entries are kept at another position than gemmi's first alternate location.
+
+### Not compared
+
+mmCIF files, and whether analyses give better results on the chosen conformer.
