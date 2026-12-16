@@ -1,8 +1,9 @@
 //! Comprehensive tests for mmCIF parsing and writing functionality
 
 use pdbrust::{
-    Atom, PdbStructure, parse_mmcif_file, parse_mmcif_string, parse_pdb_file, parse_structure_file,
-    write_mmcif_file, write_mmcif_string,
+    Atom, MmcifIds, PdbStructure, parse_mmcif_file, parse_mmcif_file_with_ids, parse_mmcif_string,
+    parse_mmcif_string_with_ids, parse_pdb_file, parse_structure_file, write_mmcif_file,
+    write_mmcif_string,
 };
 use std::io::Write;
 use tempfile::NamedTempFile;
@@ -1163,4 +1164,112 @@ fn test_mmcif_single_model_file_leaves_models_empty() {
     assert!(structure.models.is_empty());
     let structure = parse_mmcif_file("examples/pdb_files/2GB1.cif").unwrap();
     assert!(structure.models.is_empty());
+}
+
+// 5HH6: one author chain "A" numbered from 24, which the label identifiers
+// split into chains A-F numbered from 4. Expected author values are what
+// gemmi reads from the same file.
+
+#[test]
+fn test_mmcif_label_ids_are_still_the_default() {
+    let default = parse_mmcif_file("examples/pdb_files/5HH6.cif").unwrap();
+    let label = parse_mmcif_file_with_ids("examples/pdb_files/5HH6.cif", MmcifIds::Label).unwrap();
+
+    assert_eq!(default.atoms[0].chain_id, "A");
+    assert_eq!(default.atoms[0].residue_seq, 4);
+    assert_eq!(default.get_chain_ids(), ["A", "B", "C", "D", "E", "F"]);
+    let ids = |s: &PdbStructure| -> Vec<(String, i32)> {
+        s.atoms
+            .iter()
+            .map(|a| (a.chain_id.clone(), a.residue_seq))
+            .collect()
+    };
+    assert_eq!(ids(&default), ids(&label));
+}
+
+#[test]
+fn test_mmcif_author_ids() {
+    let label = parse_mmcif_file("examples/pdb_files/5HH6.cif").unwrap();
+    let author =
+        parse_mmcif_file_with_ids("examples/pdb_files/5HH6.cif", MmcifIds::Author).unwrap();
+
+    assert_eq!(author.atoms.len(), label.atoms.len());
+    assert_eq!(author.atoms[0].chain_id, "A");
+    assert_eq!(author.atoms[0].residue_seq, 24);
+    assert_eq!(author.atoms[0].residue_name, "GLU");
+    assert_eq!(author.get_chain_ids(), ["A"]);
+}
+
+#[test]
+fn test_mmcif_author_ids_apply_to_disulfides_and_seqres() {
+    let author =
+        parse_mmcif_file_with_ids("examples/pdb_files/5HH6.cif", MmcifIds::Author).unwrap();
+
+    assert_eq!(author.ssbonds.len(), 1);
+    let bond = &author.ssbonds[0];
+    assert_eq!((bond.chain1_id.as_str(), bond.residue1_seq), ("A", 256));
+    assert_eq!((bond.chain2_id.as_str(), bond.residue2_seq), ("A", 296));
+    // Both ends name residues that exist under the same numbering.
+    for (chain, seq) in [("A", 256), ("A", 296)] {
+        assert!(author.atoms.iter().any(|a| a.chain_id == chain
+            && a.residue_seq == seq
+            && a.residue_name == "CYS"
+            && a.name == "SG"));
+    }
+    assert_eq!(author.seqres.len(), 1);
+    assert_eq!(author.seqres[0].chain_id, "A");
+}
+
+const AUTHOR_ID_MMCIF: &str = r#"
+data_test
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_alt_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.pdbx_PDB_ins_code
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.occupancy
+_atom_site.B_iso_or_equiv
+_atom_site.auth_seq_id
+_atom_site.auth_asym_id
+ATOM   1 C CA . GLY A 1 ? 1.0 1.0 1.0 1.00 10.00 52  H
+ATOM   2 C CA . SER A 2 A 2.0 1.0 1.0 1.00 10.00 52  H
+ATOM   3 C CA . ALA A 3 ? 3.0 1.0 1.0 1.00 10.00 52B H
+ATOM   4 C CA . VAL A 4 ? 4.0 1.0 1.0 1.00 10.00 -3  H
+HETATM 5 O O  . HOH B . ? 5.0 1.0 1.0 1.00 10.00 201 H
+"#;
+
+#[test]
+fn test_mmcif_author_ids_insertion_codes_and_negative_numbers() {
+    let s = parse_mmcif_string_with_ids(AUTHOR_ID_MMCIF, MmcifIds::Author).unwrap();
+    let ids: Vec<(&str, i32, Option<char>)> = s
+        .atoms
+        .iter()
+        .map(|a| (a.chain_id.as_str(), a.residue_seq, a.ins_code))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("H", 52, None),
+            ("H", 52, Some('A')),
+            // Older files append the insertion code to auth_seq_id.
+            ("H", 52, Some('B')),
+            ("H", -3, None),
+            ("H", 201, None),
+        ]
+    );
+}
+
+#[test]
+fn test_mmcif_author_ids_fall_back_to_label_ids_when_absent() {
+    let author = parse_mmcif_string_with_ids(TWO_MODEL_MMCIF, MmcifIds::Author).unwrap();
+    assert_eq!(author.atoms[0].chain_id, "A");
+    assert_eq!(author.atoms[0].residue_seq, 1);
 }

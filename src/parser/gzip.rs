@@ -69,6 +69,17 @@ pub fn parse_gzip_mmcif_file<P: AsRef<Path>>(path: P) -> Result<PdbStructure, Pd
     crate::parser::mmcif::parse_mmcif_reader(reader)
 }
 
+/// Parse a gzip-compressed mmCIF file, choosing which identifiers fill chain
+/// IDs and residue numbers. See [`crate::parse_mmcif_file_with_ids`].
+pub fn parse_gzip_mmcif_file_with_ids<P: AsRef<Path>>(
+    path: P,
+    ids: crate::MmcifIds,
+) -> Result<PdbStructure, PdbError> {
+    let file = File::open(&path)?;
+    let reader = BufReader::new(GzDecoder::new(file));
+    crate::parser::mmcif::parse_mmcif_reader_with_ids(reader, ids)
+}
+
 /// Parse a gzip-compressed structure file with auto-detection.
 ///
 /// Automatically detects whether the compressed content is PDB or mmCIF format

@@ -2,7 +2,7 @@
 
 use crate::core::PdbStructure;
 use crate::core::mmcif::MmcifParser;
-use crate::core::mmcif_converter::mmcif_to_pdb_structure;
+use crate::core::mmcif_converter::{MmcifIds, mmcif_to_pdb_structure_with_ids};
 use crate::error::PdbError;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -27,6 +27,30 @@ use std::path::Path;
 /// println!("Loaded {} atoms from mmCIF file", structure.atoms.len());
 /// ```
 pub fn parse_mmcif_file<P: AsRef<Path>>(path: P) -> Result<PdbStructure, PdbError> {
+    parse_mmcif_file_with_ids(path, MmcifIds::Label)
+}
+
+/// Parses an mmCIF file, choosing which identifiers fill chain IDs and
+/// residue numbers.
+///
+/// [`MmcifIds::Author`] gives the chain IDs and residue numbers used by the
+/// PDB-format file of the same entry and by publications; see [`MmcifIds`].
+/// [`parse_mmcif_file`] uses [`MmcifIds::Label`].
+///
+/// # Examples
+///
+/// ```rust
+/// use pdbrust::{MmcifIds, parse_mmcif_file_with_ids};
+///
+/// let structure =
+///     parse_mmcif_file_with_ids("examples/pdb_files/5HH6.cif", MmcifIds::Author)?;
+/// assert_eq!(structure.atoms[0].residue_seq, 24); // 4 with label identifiers
+/// # Ok::<(), pdbrust::PdbError>(())
+/// ```
+pub fn parse_mmcif_file_with_ids<P: AsRef<Path>>(
+    path: P,
+    ids: MmcifIds,
+) -> Result<PdbStructure, PdbError> {
     let mut parser = MmcifParser::new();
 
     // Parse the mmCIF file
@@ -39,7 +63,7 @@ pub fn parse_mmcif_file<P: AsRef<Path>>(path: P) -> Result<PdbStructure, PdbErro
         .map_err(PdbError::IoError)?;
 
     // Convert to PdbStructure
-    mmcif_to_pdb_structure(&parser)
+    mmcif_to_pdb_structure_with_ids(&parser, ids)
 }
 
 /// Parses mmCIF data from a reader and returns a PdbStructure.
@@ -63,13 +87,22 @@ pub fn parse_mmcif_file<P: AsRef<Path>>(path: P) -> Result<PdbStructure, PdbErro
 /// let structure = parse_mmcif_reader(cursor)?;
 /// ```
 pub fn parse_mmcif_reader<R: BufRead>(reader: R) -> Result<PdbStructure, PdbError> {
+    parse_mmcif_reader_with_ids(reader, MmcifIds::Label)
+}
+
+/// Parses mmCIF data from a reader, choosing which identifiers fill chain IDs
+/// and residue numbers. See [`parse_mmcif_file_with_ids`].
+pub fn parse_mmcif_reader_with_ids<R: BufRead>(
+    reader: R,
+    ids: MmcifIds,
+) -> Result<PdbStructure, PdbError> {
     let mut parser = MmcifParser::new();
 
     // Parse the mmCIF data
     parser.parse_reader(reader).map_err(PdbError::IoError)?;
 
     // Convert to PdbStructure
-    mmcif_to_pdb_structure(&parser)
+    mmcif_to_pdb_structure_with_ids(&parser, ids)
 }
 
 /// Parses mmCIF data from a string and returns a PdbStructure.
@@ -102,6 +135,12 @@ pub fn parse_mmcif_string(data: &str) -> Result<PdbStructure, PdbError> {
     use std::io::Cursor;
     let cursor = Cursor::new(data);
     parse_mmcif_reader(cursor)
+}
+
+/// Parses mmCIF data from a string, choosing which identifiers fill chain IDs
+/// and residue numbers. See [`parse_mmcif_file_with_ids`].
+pub fn parse_mmcif_string_with_ids(data: &str, ids: MmcifIds) -> Result<PdbStructure, PdbError> {
+    parse_mmcif_reader_with_ids(std::io::Cursor::new(data), ids)
 }
 
 /// Auto-detects file format and parses accordingly.

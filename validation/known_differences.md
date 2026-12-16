@@ -13,8 +13,16 @@ only for non-polymer atoms). gemmi, the legacy PDB format and the literature use
 result only 236 of 2,000 mmCIF files (11.8%) carry the same chain and residue numbers as gemmi; chain names differ
 in 1,582 files and residue numbers in 1,105. Read against the label identifiers, all 2,000 agree, so no atom is
 lost or misread — the numbering convention is the whole difference. The same entry read from its PDB file and from
-its mmCIF file therefore gets different residue numbers. Fixing this changes results for existing users and is
-planned for the next breaking release.
+its mmCIF file therefore gets different residue numbers. Changing the default changes results for existing users
+and is planned for the next breaking release.
+
+Until then the author identifiers are available on request (`MmcifIds::Author`, Python `author_ids=True`). With
+them (`results/fix-mmcif-author-ids-author`) all 2,000 mmCIF files agree with gemmi on every compared field, and
+the default (`results/fix-mmcif-author-ids-default`) is unchanged.
+
+**mmCIF: one SEQRES record per entity instead of one per chain.** For an entry with several copies of a chain,
+only one copy gets a SEQRES record. Compared with the PDB-format file of the same entry, the set of chains with
+SEQRES records is the same for 1,069 of 1,909 entries and a subset for the rest. Not yet fixed.
 
 ### Fixed
 

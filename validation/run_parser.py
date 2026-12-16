@@ -96,10 +96,12 @@ def milli(value):
     return round(value * 1000)
 
 
-def pdbrust_atoms(path, fmt):
+def pdbrust_atoms(path, fmt, author_ids):
     """(atoms, model count). Chain and residue number are whatever pdbrust reports."""
     if fmt == "pdb":
         structure = pdbrust.parse_gzip_pdb_file(path)
+    elif author_ids:
+        structure = pdbrust.parse_gzip_mmcif_file(path, author_ids=True)
     else:
         structure = pdbrust.parse_gzip_mmcif_file(path)
     atoms = [
@@ -186,7 +188,7 @@ def count_difference_note(ours, theirs):
 
 
 def run_one(job):
-    pdb_id, fmt, cache = job
+    pdb_id, fmt, cache, author_ids = job
     row = dict.fromkeys(COLUMNS, "")
     row.update(pdb_id=pdb_id, format=fmt)
     try:
@@ -214,7 +216,7 @@ def run_one(job):
 
     try:
         start = time.perf_counter()
-        ours, our_models = pdbrust_atoms(path, fmt)
+        ours, our_models = pdbrust_atoms(path, fmt, author_ids)
         row["seconds_pdbrust"] = f"{time.perf_counter() - start:.3f}"
     except BaseException as error:  # noqa: BLE001 - includes Rust panics surfaced by PyO3
         if isinstance(error, (KeyboardInterrupt, SystemExit)):
@@ -263,6 +265,12 @@ def main():
     parser.add_argument("--label", required=True, help="results directory name, e.g. 0.7.1-main")
     parser.add_argument("--cache", type=Path, default=HERE / "data" / "structures")
     parser.add_argument("--jobs", type=int, default=8)
+    parser.add_argument(
+        "--mmcif-ids",
+        choices=["label", "author"],
+        default="label",
+        help="identifiers pdbrust is asked for when reading mmCIF (label is its default)",
+    )
     parser.add_argument("--limit", type=int, help="only the first N entries (for a quick check)")
     args = parser.parse_args()
 
@@ -276,7 +284,7 @@ def main():
     out_dir = HERE / "results" / args.label
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    jobs = [(pdb_id, fmt, args.cache) for pdb_id in ids for fmt in FORMATS]
+    jobs = [(pdb_id, fmt, args.cache, args.mmcif_ids == "author") for pdb_id in ids for fmt in FORMATS]
     results = []
     # One task per worker process, so a crash or a very large entry cannot take others with it.
     with ProcessPoolExecutor(max_workers=args.jobs, max_tasks_per_child=1) as pool:
@@ -294,6 +302,7 @@ def main():
         "component": "parser",
         "pdbrust": pdbrust.__version__,
         "pdbrust_git": git_revision(),
+        "mmcif_ids": args.mmcif_ids,
         "gemmi": gemmi.__version__,
         "python": platform.python_version(),
         "manifest": args.manifest.name,

@@ -37,11 +37,15 @@ pub mod pdb;
 pub mod gzip;
 
 // Re-export all public parsing functions
-pub use mmcif::{parse_mmcif_file, parse_mmcif_reader, parse_mmcif_string, parse_structure_file};
+pub use crate::core::mmcif_converter::MmcifIds;
+pub use mmcif::{
+    parse_mmcif_file, parse_mmcif_file_with_ids, parse_mmcif_reader, parse_mmcif_reader_with_ids,
+    parse_mmcif_string, parse_mmcif_string_with_ids, parse_structure_file,
+};
 pub use pdb::*;
 
 #[cfg(feature = "gzip")]
 pub use gzip::{
-    parse_gzip_mmcif_file, parse_gzip_mmcif_reader, parse_gzip_pdb_file, parse_gzip_pdb_reader,
-    parse_gzip_structure_file,
+    parse_gzip_mmcif_file, parse_gzip_mmcif_file_with_ids, parse_gzip_mmcif_reader,
+    parse_gzip_pdb_file, parse_gzip_pdb_reader, parse_gzip_structure_file,
 };
