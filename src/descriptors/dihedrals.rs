@@ -369,7 +369,7 @@ impl PdbStructure {
     /// }
     /// ```
     pub fn phi_psi_angles(&self) -> Vec<ResidueDihedrals> {
-        let backbone_atoms = extract_backbone_atoms(&self.atoms);
+        let backbone_atoms = extract_backbone_atoms(&self.primary_conformer_cow().atoms);
         if backbone_atoms.is_empty() {
             return Vec::new();
         }

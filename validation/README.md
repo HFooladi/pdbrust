@@ -10,6 +10,7 @@ README, the documentation or a publication should come from a file under `result
 | Parser (PDB and mmCIF) | gemmi | `run_parser.py` | available |
 | PDB file vs mmCIF file of the same entry (SEQRES, disulfides) | pdbrust itself | `run_consistency.py` | available |
 | Primary conformer (alternate locations) | second implementation on gemmi | `run_conformers.py` | available |
+| Analyses with and without the extra conformers | pdbrust itself | `run_altloc_effect.py` | available |
 | Secondary structure (DSSP) | mkdssp | `run_dssp.py` | available |
 | lDDT | OpenStructure | `run_lddt.py` | available |
 | DockQ | DockQ v2 | `run_dockq.py` | available |

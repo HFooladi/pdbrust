@@ -131,6 +131,8 @@ pub fn compute_ligand_pose_report(
     structure: &PdbStructure,
     ligand_name: &str,
 ) -> Option<LigandPoseReport> {
+    // One position per atom: see `PdbStructure::primary_conformer`.
+    let structure = &*structure.primary_conformer_cow();
     // Find all atoms belonging to this ligand
     let ligand_atoms: Vec<&Atom> = structure
         .atoms
@@ -210,6 +212,7 @@ pub fn compute_ligand_pose_report(
 ///
 /// A vector of `LigandPoseReport` for each unique ligand found.
 pub fn compute_all_ligand_reports(structure: &PdbStructure) -> Vec<LigandPoseReport> {
+    let structure = &*structure.primary_conformer_cow();
     // Get unique ligand identifiers (name + chain + residue_seq)
     let mut seen: HashSet<(String, String, i32)> = HashSet::new();
     let mut ligand_ids: Vec<(String, String, i32)> = Vec::new();

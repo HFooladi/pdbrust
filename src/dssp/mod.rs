@@ -153,7 +153,8 @@ impl PdbStructure {
     /// }
     /// ```
     pub fn assign_secondary_structure(&self) -> SecondaryStructureAssignment {
-        assignment::assign_secondary_structure(&self.atoms)
+        // One position per atom: see `PdbStructure::primary_conformer`.
+        assignment::assign_secondary_structure(&self.primary_conformer_cow().atoms)
     }
 
     /// Returns the secondary structure as a string of single-character codes.

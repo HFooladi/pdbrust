@@ -1,0 +1,10 @@
+{
+  "component": "altloc_effect",
+  "label": "fix-analyses-primary-conformer",
+  "pdbrust": "0.7.1",
+  "pdbrust_git": "v0.7.1-16-gd43abb8-dirty",
+  "python": "3.11.14",
+  "manifest": "parser_v1.tsv",
+  "entries": 533,
+  "date": "2026-12-16"
+}

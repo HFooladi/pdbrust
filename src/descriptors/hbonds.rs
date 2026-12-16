@@ -227,7 +227,7 @@ impl PdbStructure {
     /// }
     /// ```
     pub fn mainchain_hbonds(&self) -> Vec<MainchainHBond> {
-        let mut backbone_atoms = extract_backbone_atoms(&self.atoms);
+        let mut backbone_atoms = extract_backbone_atoms(&self.primary_conformer_cow().atoms);
         if backbone_atoms.is_empty() {
             return Vec::new();
         }
