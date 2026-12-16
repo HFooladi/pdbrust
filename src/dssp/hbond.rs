@@ -223,50 +223,63 @@ pub fn calculate_hbond_energy(donor: &BackboneAtoms, acceptor: &BackboneAtoms) -
 ///
 /// Groups atoms by residue and extracts N, CA, C, O positions.
 pub fn extract_backbone_atoms(atoms: &[Atom]) -> Vec<BackboneAtoms> {
-    // Group atoms by (chain_id, residue_seq, ins_code)
-    let mut residue_map: HashMap<(String, i32, Option<char>), BackboneAtoms> = HashMap::new();
+    // Residues are kept in the order they first appear, which is the order of
+    // the chain. Author residue numbers need not increase along a chain.
+    let mut index: HashMap<(&str, i32, Option<char>), usize> = HashMap::new();
+    let mut residues: Vec<BackboneAtoms> = Vec::new();
+    let mut polymer_record: Vec<bool> = Vec::new();
 
     for atom in atoms {
-        // Skip HETATM records for standard residues
-        let name = atom.name.trim();
-        let key = (atom.chain_id.clone(), atom.residue_seq, atom.ins_code);
-
-        let backbone = residue_map.entry(key).or_insert_with(|| {
-            BackboneAtoms::new(
+        let key = (atom.chain_id.as_str(), atom.residue_seq, atom.ins_code);
+        let i = *index.entry(key).or_insert_with(|| {
+            residues.push(BackboneAtoms::new(
                 atom.chain_id.clone(),
                 atom.residue_seq,
                 atom.residue_name.clone(),
                 atom.ins_code,
-            )
+            ));
+            polymer_record.push(!atom.is_hetatm);
+            residues.len() - 1
         });
+        let backbone = &mut residues[i];
 
+        // The first position seen is kept. With several models in `atoms`
+        // that is the first model; with alternate locations, the first one.
         let coords = [atom.x, atom.y, atom.z];
-        match name {
-            "N" => backbone.n = Some(coords),
-            "CA" => backbone.ca = Some(coords),
-            "C" => backbone.c = Some(coords),
-            // Use O preferentially, only use OXT if O is not set
-            "O" | "OXT" if backbone.o.is_none() || name == "O" => {
-                backbone.o = Some(coords);
-            }
-            // Use explicit H if present
-            "H" | "HN" | "H1" if backbone.h.is_none() => {
-                backbone.h = Some(coords);
-            }
+        match atom.name.trim() {
+            "N" if backbone.n.is_none() => backbone.n = Some(coords),
+            // A calcium ion is also named CA.
+            "CA" if backbone.ca.is_none() && !is_calcium(atom) => backbone.ca = Some(coords),
+            "C" if backbone.c.is_none() => backbone.c = Some(coords),
+            "O" if backbone.o.is_none() => backbone.o = Some(coords),
             _ => {}
         }
     }
 
-    // Sort by chain and residue number
-    let mut residues: Vec<BackboneAtoms> = residue_map.into_values().collect();
-    residues.sort_by(|a, b| {
-        a.chain_id
-            .cmp(&b.chain_id)
-            .then_with(|| a.residue_seq.cmp(&b.residue_seq))
-            .then_with(|| a.ins_code.cmp(&b.ins_code))
-    });
+    // OXT stands in for a missing O.
+    for atom in atoms.iter().filter(|a| a.name.trim() == "OXT") {
+        let key = (atom.chain_id.as_str(), atom.residue_seq, atom.ins_code);
+        let backbone = &mut residues[index[&key]];
+        if backbone.o.is_none() {
+            backbone.o = Some([atom.x, atom.y, atom.z]);
+        }
+    }
 
+    // Only residues of a peptide chain take part: water, ions and ligands
+    // have no C-alpha. A hetero residue counts when it has backbone atoms
+    // around the C-alpha (modified amino acids such as MSE).
     residues
+        .into_iter()
+        .zip(polymer_record)
+        .filter(|(r, polymer)| r.ca.is_some() && (*polymer || r.n.is_some() || r.c.is_some()))
+        .map(|(r, _)| r)
+        .collect()
+}
+
+/// Whether the atom is a calcium ion rather than a C-alpha.
+fn is_calcium(atom: &Atom) -> bool {
+    atom.element.trim().eq_ignore_ascii_case("CA")
+        || (atom.is_hetatm && atom.residue_name.trim().eq_ignore_ascii_case("CA"))
 }
 
 /// Maximum C(i-1)–N(i) distance for two residues to count as peptide-bonded
@@ -303,9 +316,11 @@ pub fn no_chain_break(residues: &[BackboneAtoms], from: usize, to: usize) -> boo
 /// where explicit H is not present.
 pub fn compute_all_virtual_hydrogens(residues: &mut [BackboneAtoms]) {
     for i in 1..residues.len() {
-        // Only compute virtual H if no explicit H is present, and only when
-        // the previous residue is peptide-bonded to this one.
-        if residues[i].h.is_some() || !residues_linked(residues, i - 1) {
+        // The amide hydrogen is always placed from the previous residue's
+        // C=O, as in mkdssp, even when the file has hydrogens: experimental
+        // and modelled positions would make results depend on the file's
+        // origin. It needs the previous residue to be peptide-bonded.
+        if !residues_linked(residues, i - 1) {
             continue;
         }
 
@@ -332,9 +347,11 @@ pub fn detect_hydrogen_bonds(residues: &[BackboneAtoms]) -> Vec<HydrogenBond> {
         }
 
         for j in 0..residues.len() {
-            // A residue cannot H-bond to itself or its immediate neighbors
-            // (need at least i+2 for any meaningful H-bond)
-            if (i as isize - j as isize).abs() < 2 {
+            // As in mkdssp: a residue does not bond to itself, and its N-H
+            // does not bond to the C=O of the residue just before it in the
+            // list. The other direction is tested, which matters where two
+            // chains meet in the list.
+            if i == j || i == j + 1 {
                 continue;
             }
 
