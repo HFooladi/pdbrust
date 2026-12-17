@@ -194,3 +194,70 @@ fn ligand_checks_use_the_primary_conformer() {
         (full.min_protein_ligand_distance - reference.min_protein_ligand_distance).abs() < 1e-9
     );
 }
+
+#[cfg(feature = "descriptors")]
+#[test]
+fn residue_level_descriptors_use_the_primary_conformer() {
+    let structure = with_alternate_locations();
+    let primary = structure.primary_conformer();
+
+    // One alpha carbon per residue: THR A 20 and ASN B 25 are counted once.
+    let residues = primary.count_ca_residues();
+    assert_eq!(
+        structure
+            .atoms
+            .iter()
+            .filter(|a| a.name.trim() == "CA")
+            .count(),
+        residues + 2
+    );
+    assert_eq!(structure.count_ca_residues(), residues);
+    assert_eq!(structure.aa_composition(), primary.aa_composition());
+    assert_eq!(
+        structure.missing_residue_ratio(),
+        primary.missing_residue_ratio()
+    );
+
+    assert_eq!(structure.radius_of_gyration(), primary.radius_of_gyration());
+    assert_eq!(structure.max_ca_distance(), primary.max_ca_distance());
+    assert_eq!(
+        structure.secondary_structure_ratio(),
+        primary.secondary_structure_ratio()
+    );
+    assert_eq!(structure.compactness_index(), primary.compactness_index());
+    assert_eq!(structure.ca_density(), primary.ca_density());
+    assert_eq!(structure.ca_bounding_box(), primary.ca_bounding_box());
+
+    assert_eq!(structure.distance_matrix_ca().len(), residues);
+    assert_eq!(structure.contact_map_ca(8.0).len(), residues);
+
+    assert_eq!(structure.b_factor_mean_ca(), primary.b_factor_mean_ca());
+    assert_eq!(structure.b_factor_profile(), primary.b_factor_profile());
+    let thr = structure
+        .b_factor_profile()
+        .into_iter()
+        .find(|r| r.chain_id == "A" && r.residue_seq == 20)
+        .unwrap();
+    assert_eq!(thr.atom_count, 7, "threonine has seven heavy atoms");
+
+    let all = structure.structure_descriptors();
+    let one = primary.structure_descriptors();
+    assert_eq!(all.num_residues, one.num_residues);
+    assert_eq!(all.radius_of_gyration, one.radius_of_gyration);
+    assert_eq!(all.compactness_index, one.compactness_index);
+    assert_eq!(all.b_factor_mean_ca, one.b_factor_mean_ca);
+}
+
+#[cfg(feature = "descriptors")]
+#[test]
+fn per_atom_b_factor_statistics_still_cover_every_atom() {
+    let structure = with_alternate_locations();
+    let n = structure.atoms.len() as f64;
+    let mean = structure.atoms.iter().map(|a| a.temp_factor).sum::<f64>() / n;
+    assert_eq!(structure.b_factor_mean(), mean);
+    assert_eq!(
+        structure.normalize_b_factors().atoms.len(),
+        structure.atoms.len()
+    );
+    assert_eq!(structure.distance_matrix().len(), structure.atoms.len());
+}

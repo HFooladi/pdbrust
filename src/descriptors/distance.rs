@@ -30,6 +30,9 @@ impl PdbStructure {
     /// Returns an empty vector for structures with no Cα atoms.
     /// The diagonal elements are always 0.0.
     ///
+    /// Where there are alternate locations each residue has one row, taken from the
+    /// primary conformer: rows correspond to `primary_conformer().get_ca_coords(None)`.
+    ///
     /// # Examples
     ///
     /// ```ignore
@@ -42,7 +45,8 @@ impl PdbStructure {
     /// println!("Distance: {:.2} Å", dist_matrix[0][1]);
     /// ```
     pub fn distance_matrix_ca(&self) -> Vec<Vec<f64>> {
-        let ca_coords: Vec<(f64, f64, f64)> = self
+        let structure = self.primary_conformer_cow();
+        let ca_coords: Vec<(f64, f64, f64)> = structure
             .atoms
             .iter()
             .filter(|atom| atom.name.trim() == "CA")
@@ -81,7 +85,8 @@ impl PdbStructure {
     /// }
     /// ```
     pub fn contact_map_ca(&self, threshold: f64) -> Vec<Vec<bool>> {
-        let ca_coords: Vec<(f64, f64, f64)> = self
+        let structure = self.primary_conformer_cow();
+        let ca_coords: Vec<(f64, f64, f64)> = structure
             .atoms
             .iter()
             .filter(|atom| atom.name.trim() == "CA")
