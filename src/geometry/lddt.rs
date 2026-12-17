@@ -192,7 +192,11 @@ pub fn calculate_lddt(
     selection: AtomSelection,
     options: LddtOptions,
 ) -> Result<LddtResult, PdbError> {
-    let prepared = prepare(model, reference, &selection, &options)?;
+    let (model, reference) = (
+        model.primary_conformer_cow(),
+        reference.primary_conformer_cow(),
+    );
+    let prepared = prepare(&model, &reference, &selection, &options)?;
     Ok(prepared.global(&options))
 }
 
@@ -226,7 +230,11 @@ pub fn per_residue_lddt(
     selection: AtomSelection,
     options: LddtOptions,
 ) -> Result<Vec<PerResidueLddt>, PdbError> {
-    let prepared = prepare(model, reference, &selection, &options)?;
+    let (model, reference) = (
+        model.primary_conformer_cow(),
+        reference.primary_conformer_cow(),
+    );
+    let prepared = prepare(&model, &reference, &selection, &options)?;
     Ok(prepared.per_residue(&options))
 }
 

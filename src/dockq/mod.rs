@@ -195,10 +195,14 @@ pub fn calculate_interface_dockq(
     native_chains: (&str, &str),
     options: &DockQOptions,
 ) -> Result<InterfaceResult, PdbError> {
+    let (model, native) = (
+        model.primary_conformer_cow(),
+        native.primary_conformer_cow(),
+    );
     let mut cache = InterfaceCache::default();
     interface_dockq(
-        model,
-        native,
+        &model,
+        &native,
         model_chains,
         native_chains,
         options,
@@ -556,11 +560,13 @@ impl PdbStructure {
         native: &PdbStructure,
         options: DockQOptions,
     ) -> Result<DockQResult, PdbError> {
+        // One position per atom: see `PdbStructure::primary_conformer`.
+        let (model, native) = (self.primary_conformer_cow(), native.primary_conformer_cow());
         let mut cache = InterfaceCache::default();
         match &options.chain_mapping {
-            ChainMappingStrategy::Auto => best_automatic_mapping(self, native, &options),
+            ChainMappingStrategy::Auto => best_automatic_mapping(&model, &native, &options),
             ChainMappingStrategy::Explicit(mapping) => {
-                compute_all_interfaces(self, native, mapping, &options, &mut cache)
+                compute_all_interfaces(&model, &native, mapping, &options, &mut cache)
             }
         }
     }

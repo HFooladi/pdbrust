@@ -142,3 +142,26 @@ alternate locations keep the same atoms; the number of atoms kept equals gemmi's
 ### Not compared
 
 mmCIF files, and whether analyses give better results on the chosen conformer.
+
+## Analyses on structures with alternate locations (`run_altloc_effect.py`, PDB-format files of `parser_v1`)
+
+A consistency check, not a comparison with a reference tool: each analysis is run on the structure as read and on
+`primary_conformer()` of it, for the 533 single-model entries with alternate locations and at most 60,000 atoms.
+
+### Fixed
+
+Baseline `results/before-analyses-primary-conformer`: the two results differed for all-atom lDDT in 196 entries,
+DockQ in 94 of 254 entries with two to six chains, ligand pose checks in 44 of 486 entries with ligands, and the
+secondary-structure string in 15; C-alpha RMSD failed with an atom-count error in 414 of the 527 entries that
+have C-alpha atoms (the baseline table counts 420, which includes 6 nucleic-acid entries where the error is
+correct). After the change (`results/fix-analyses-primary-conformer`) the results are the same for every entry
+and every analysis. Against mkdssp, 5 entries gain 10 residues of agreement and none loses any; the DockQ and
+lDDT comparisons give identical files.
+
+### Not compared
+
+- Descriptors other than `phi_psi_angles()` and `mainchain_hbonds()` (composition, radius of gyration, B-factor
+  statistics, interactions) still see every alternate location.
+- Ligand checks were run for at most two ligand types per entry, because the check takes 8 to 13 s on entries of
+  2,000 to 4,000 atoms.
+- Multi-model entries and mmCIF files.

@@ -64,6 +64,8 @@ pub fn extract_coords_by_selection(
     selection: &AtomSelection,
     chain_id: Option<&str>,
 ) -> Vec<(f64, f64, f64)> {
+    // One position per atom: see `PdbStructure::primary_conformer`.
+    let structure = structure.primary_conformer_cow();
     structure
         .atoms
         .iter()
@@ -80,6 +82,7 @@ pub fn extract_coords_with_residue_info(
     selection: &AtomSelection,
     chain_id: Option<&str>,
 ) -> Vec<CoordWithResidue> {
+    let structure = structure.primary_conformer_cow();
     structure
         .atoms
         .iter()
