@@ -122,7 +122,7 @@ impl PdbStructure {
             return false;
         }
 
-        self.atoms.iter().all(|atom| atom.name.trim() == "CA")
+        self.atoms.iter().all(|atom| atom.is_alpha_carbon())
     }
 
     /// Check if the structure has multiple models.

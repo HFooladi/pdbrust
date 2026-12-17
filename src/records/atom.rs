@@ -235,6 +235,22 @@ impl Atom {
         )
     }
 
+    /// Returns true if this atom is the alpha carbon of a residue.
+    ///
+    /// A calcium ion also has the atom name `CA`. It is told apart by its
+    /// element, or by its residue name (`CA`) where the file gives no element.
+    pub fn is_alpha_carbon(&self) -> bool {
+        if self.name.trim() != "CA" {
+            return false;
+        }
+        let element = self.element.trim();
+        if element.is_empty() {
+            self.residue_name.trim() != "CA"
+        } else {
+            !element.eq_ignore_ascii_case("CA")
+        }
+    }
+
     /// Returns true if this atom is a hydrogen atom.
     pub fn is_hydrogen(&self) -> bool {
         self.name.starts_with('H')

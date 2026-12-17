@@ -45,6 +45,20 @@ impl AtomSelection {
             AtomSelection::Custom(names) => names.iter().any(|n| n.trim() == name),
         }
     }
+
+    /// Check if an atom belongs to this selection.
+    ///
+    /// Like [`matches`](Self::matches), except that `CaOnly` and `Backbone` leave
+    /// out a calcium ion, which shares the atom name `CA` with the alpha carbon.
+    pub fn selects(&self, atom: &crate::records::Atom) -> bool {
+        self.matches(&atom.name)
+            && match self {
+                AtomSelection::CaOnly | AtomSelection::Backbone => {
+                    atom.name.trim() != "CA" || atom.is_alpha_carbon()
+                }
+                AtomSelection::AllAtoms | AtomSelection::Custom(_) => true,
+            }
+    }
 }
 
 /// Extract coordinates from a structure based on atom selection.
@@ -69,7 +83,7 @@ pub fn extract_coords_by_selection(
     structure
         .atoms
         .iter()
-        .filter(|atom| selection.matches(&atom.name) && chain_id.is_none_or(|c| atom.chain_id == c))
+        .filter(|atom| selection.selects(atom) && chain_id.is_none_or(|c| atom.chain_id == c))
         .map(|atom| (atom.x, atom.y, atom.z))
         .collect()
 }
@@ -86,7 +100,7 @@ pub fn extract_coords_with_residue_info(
     structure
         .atoms
         .iter()
-        .filter(|atom| selection.matches(&atom.name) && chain_id.is_none_or(|c| atom.chain_id == c))
+        .filter(|atom| selection.selects(atom) && chain_id.is_none_or(|c| atom.chain_id == c))
         .map(|atom| {
             (
                 (

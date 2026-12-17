@@ -40,7 +40,7 @@ impl PdbStructure {
         let ca_coords: Vec<(f64, f64, f64)> = structure
             .atoms
             .iter()
-            .filter(|atom| atom.name.trim() == "CA")
+            .filter(|atom| atom.is_alpha_carbon())
             .map(|atom| (atom.x, atom.y, atom.z))
             .collect();
 
@@ -94,7 +94,7 @@ impl PdbStructure {
         let ca_coords: Vec<(f64, f64, f64)> = structure
             .atoms
             .iter()
-            .filter(|atom| atom.name.trim() == "CA")
+            .filter(|atom| atom.is_alpha_carbon())
             .map(|atom| (atom.x, atom.y, atom.z))
             .collect();
 
@@ -148,7 +148,7 @@ impl PdbStructure {
         let mut ca_atoms: Vec<_> = structure
             .atoms
             .iter()
-            .filter(|atom| atom.name.trim() == "CA")
+            .filter(|atom| atom.is_alpha_carbon())
             .collect();
 
         if ca_atoms.len() < 2 {
@@ -257,7 +257,7 @@ impl PdbStructure {
         let ca_coords: Vec<(f64, f64, f64)> = structure
             .atoms
             .iter()
-            .filter(|atom| atom.name.trim() == "CA")
+            .filter(|atom| atom.is_alpha_carbon())
             .map(|atom| (atom.x, atom.y, atom.z))
             .collect();
 
@@ -298,7 +298,7 @@ impl PdbStructure {
         let ca_coords: Vec<(f64, f64, f64)> = structure
             .atoms
             .iter()
-            .filter(|atom| atom.name.trim() == "CA")
+            .filter(|atom| atom.is_alpha_carbon())
             .map(|atom| (atom.x, atom.y, atom.z))
             .collect();
 

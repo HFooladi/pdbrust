@@ -253,7 +253,7 @@ fn extract_residues_with_seq(
     for atom in &structure.atoms {
         if atom.chain_id == chain_id
             && !atom.is_hetatm
-            && atom.name.trim() == "CA"
+            && atom.is_alpha_carbon()
             && seen.insert((atom.residue_seq, atom.ins_code))
         {
             residues.push(((atom.residue_seq, atom.ins_code), atom.residue_name.clone()));

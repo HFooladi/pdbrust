@@ -37,7 +37,7 @@ impl PdbStructure {
     pub fn get_ca_coords(&self, chain_id: Option<&str>) -> Vec<(f64, f64, f64)> {
         self.atoms
             .iter()
-            .filter(|atom| atom.name.trim() == "CA" && chain_id.is_none_or(|c| atom.chain_id == c))
+            .filter(|atom| atom.is_alpha_carbon() && chain_id.is_none_or(|c| atom.chain_id == c))
             .map(|atom| (atom.x, atom.y, atom.z))
             .collect()
     }
@@ -56,7 +56,7 @@ impl PdbStructure {
     pub fn get_ca_atoms(&self, chain_id: Option<&str>) -> Vec<&crate::records::Atom> {
         self.atoms
             .iter()
-            .filter(|atom| atom.name.trim() == "CA" && chain_id.is_none_or(|c| atom.chain_id == c))
+            .filter(|atom| atom.is_alpha_carbon() && chain_id.is_none_or(|c| atom.chain_id == c))
             .collect()
     }
 
@@ -184,7 +184,7 @@ impl PdbStructure {
         let filtered_atoms: Vec<_> = self
             .atoms
             .iter()
-            .filter(|atom| atom.name.trim() == "CA")
+            .filter(|atom| atom.is_alpha_carbon())
             .cloned()
             .collect();
 
