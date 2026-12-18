@@ -18,7 +18,7 @@ README, the documentation or a publication should come from a file under `result
 | lDDT | OpenStructure | `run_lddt.py` | available |
 | DockQ | DockQ v2 | `run_dockq.py` | available |
 | Ligand pose checks | PoseBusters | `run_posebusters.py` | available |
-| Interactions | PLIP | — | planned |
+| Protein-ligand interactions | PLIP | `run_plip.py` | available (baseline; the module is to be rewritten) |
 
 ## Running the parser comparison
 
@@ -79,6 +79,16 @@ Two sets of model/native pairs are scored by pdbrust and by DockQ v2:
   so only the scoring is compared. The decoys are synthetic: they show that the two programs compute the same
   numbers from the same input, not how either behaves on real docking or structure-prediction models.
 - **DockQ's example pairs** in `tests/dockq_validation/`, where each tool chooses the chain correspondence itself.
+
+## Running the interactions comparison
+
+PLIP is installed after the other requirements, without its own build step (which tries to install Open Babel
+with the system `pip`):
+
+```bash
+uv pip install --python validation/.venv/bin/python --no-deps --no-build-isolation plip==2.4.0
+python validation/run_plip.py --label <label> --jobs 32    # about 10 minutes
+```
 
 ## Layout
 

@@ -272,3 +272,26 @@ within one percentage point for 98.6%; 36 s in total.
 - Distance to waters.
 - 6 ligand types that RDKit could not read from the PDB text (3DWD, 3OW8, 4CPA, 4E74).
 - pdbrust checks every residue with the given name together as one ligand; PoseBusters was given the same atoms.
+
+## Protein-ligand interactions vs PLIP 2.4.0 (`run_plip.py`, single-model PDB-format files of `parser_v1`)
+
+Baseline `results/main-b87fc63/plip_summary.md`: 684 ligands (one residue, at least 6 non-hydrogen atoms, residue
+name occurring once in the entry) in 479 entries. PLIP is the reference.
+
+### Open — to be fixed
+
+**pdbrust reports far more interactions than PLIP, and atom pairs agree poorly.** Of pdbrust's hydrogen-bonded
+protein residues 60.7% are PLIP's (recall 82.8%); of its hydrogen-bond atom pairs 23.5% (recall 43.1%); of its
+salt-bridge residues 35.2% (recall 92.7%); of its hydrophobic-contact residues 45.8% (recall 99.0%). The two tools
+report the same hydrogen-bonded residues for 25.6% of ligands. Causes seen so far: pdbrust uses distance only (no
+donor-hydrogen-acceptor angle), assigns donors, acceptors and charges from atom names, and does not reduce
+hydrophobic contacts to one per atom as PLIP does. The module is to be rewritten.
+
+**Interaction types pdbrust does not have.** In the same ligands PLIP reports 1,043 water bridges, 241 metal
+contacts, 133 pi stackings, 45 pi-cation contacts and 5 halogen bonds.
+
+### Note for the rewrite
+
+PLIP reports two salt bridges between indinavir and the catalytic aspartates of HIV-1 protease (1HSG, Asp 25 of
+both chains, protonated ring nitrogen); pdbrust reports eight salt-bridge atom pairs there, including ones to
+hydroxyl oxygens. A test that expects no salt bridge at all for 1HSG would disagree with PLIP.
