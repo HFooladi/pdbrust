@@ -1,7 +1,9 @@
 """Compare pdbrust's protein-ligand interactions with PLIP.
 
-For each entry, pdbrust writes the primary conformer to a PDB file, so both
-tools see the same atoms. PLIP analyses the file and reports its binding
+For each entry, pdbrust writes the primary conformer to a PDB file, which is
+put into the numbering PLIP uses (`plip_input.py`: no hydrogens, consecutive
+serial numbers), so both tools see the same atoms and PLIP's atom numbers can
+be turned into atom names. PLIP analyses the file and reports its binding
 sites. Entries with one model are used. A site is compared when its ligand is one residue with at least
 `--min-atoms` non-hydrogen atoms and that residue name occurs once in the
 entry (pdbrust's `ligand_interactions(name)` takes a residue name).
@@ -37,6 +39,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pdbrust
+from plip_input import atom_ids, clean_for_plip
 
 HERE = Path(__file__).resolve().parent
 TYPES = ["hbond_residues", "hbond_pairs", "salt_residues", "hydrophobic_residues"]
@@ -47,15 +50,6 @@ COLUMNS = (
     + [f"plip_{name}" for name in OTHER]
     + ["seconds_pdbrust", "seconds_plip", "note"]
 )
-
-
-def atom_names(text):
-    """Atom name by serial number, from PDB text."""
-    names = {}
-    for line in text.splitlines():
-        if line.startswith(("ATOM", "HETATM")):
-            names[int(line[6:11])] = line[12:16].strip()
-    return names
 
 
 def run_entry(job):
@@ -78,8 +72,10 @@ def run_entry(job):
         with tempfile.TemporaryDirectory() as tmp:
             pdb_path = Path(tmp) / f"{pdb_id}.pdb"
             pdbrust.write_pdb_file(structure, str(pdb_path))
-            text = pdb_path.read_text()
-            names = atom_names(text)
+            # PLIP reports atoms by its own numbering; write the file in that numbering.
+            text = clean_for_plip(pdb_path.read_text())
+            pdb_path.write_text(text)
+            names = {serial: atom[3] for serial, atom in atom_ids(text).items()}
             hetero = {(l[17:20].strip(), l[21], l[22:27]) for l in text.splitlines() if l.startswith("HETATM")}
             counts = {}
             for residue in hetero:
