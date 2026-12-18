@@ -93,6 +93,13 @@ pub fn parse_pdb_reader<R: BufRead>(mut reader: R) -> Result<PdbStructure, PdbEr
             "HEADER" => {
                 structure.header = Some(line.rest(10).trim().to_string());
             }
+            "CRYST1" => {
+                // A record whose numbers cannot be read is skipped, like any
+                // record the parser does not know.
+                if let Some(cell) = parse_cryst1(&line) {
+                    structure.unit_cell = Some(cell);
+                }
+            }
             "TITLE" => {
                 // Continuation lines (serial number in columns 9-10) extend the title.
                 let text = line.rest(10);
@@ -403,6 +410,59 @@ fn parse_ssbond_record(line: &Line) -> Result<SSBond, PdbError> {
         sym1,
         sym2,
         length,
+    })
+}
+
+/// Parses a CRYST1 record: cell lengths in columns 7-33, angles in 34-54,
+/// space group in 56-66 and Z in 67-70.
+///
+/// Returns `None` if the six numbers cannot be read. Records that do not
+/// follow the columns (as some simulation programs write them) are read as
+/// six numbers separated by white space.
+fn parse_cryst1(line: &Line) -> Option<crate::records::UnitCell> {
+    use crate::records::UnitCell;
+
+    let number = |start: usize, end: usize| line.col(start, end).trim().parse::<f64>().ok();
+    let fixed = (|| {
+        Some([
+            number(6, 15)?,
+            number(15, 24)?,
+            number(24, 33)?,
+            number(33, 40)?,
+            number(40, 47)?,
+            number(47, 54)?,
+        ])
+    })();
+
+    let (values, space_group, z) = match fixed {
+        Some(values) => {
+            let space_group = line.col(55, 66).trim().to_string();
+            let z = line.col(66, 70).trim().parse::<i32>().ok();
+            (values, Some(space_group).filter(|s| !s.is_empty()), z)
+        }
+        None => {
+            let rest = line.rest(6);
+            let mut numbers = rest.split_whitespace().map(|t| t.parse::<f64>().ok());
+            let mut values = [0.0; 6];
+            for value in &mut values {
+                *value = numbers.next()??;
+            }
+            (values, None, None)
+        }
+    };
+    if values.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let [a, b, c, alpha, beta, gamma] = values;
+    Some(UnitCell {
+        a,
+        b,
+        c,
+        alpha,
+        beta,
+        gamma,
+        space_group,
+        z,
     })
 }
 

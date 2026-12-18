@@ -152,6 +152,7 @@ pub fn execute_selection(structure: &PdbStructure, expr: &SelectionExpr) -> PdbS
         remarks: structure.remarks.clone(),
         models: Vec::new(),
         current_model: structure.current_model,
+        unit_cell: structure.unit_cell.clone(),
     }
 }
 

@@ -59,6 +59,12 @@ impl PyPdbStructure {
         self.inner.title.as_deref()
     }
 
+    /// Unit cell from the CRYST1 record or the mmCIF _cell category (if present)
+    #[getter]
+    fn unit_cell(&self) -> Option<crate::records::PyUnitCell> {
+        self.inner.unit_cell.clone().map(Into::into)
+    }
+
     // ==================== Atom Access ====================
 
     /// Get all atoms as a list

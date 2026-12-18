@@ -49,6 +49,9 @@ pub fn mmcif_to_pdb_structure_with_ids(
     // Parse header and title information
     parse_header_info(parser, &mut structure)?;
 
+    // Parse the unit cell from _cell and _symmetry
+    structure.unit_cell = parse_unit_cell(parser);
+
     // Parse atoms from _atom_site category
     parse_atoms(parser, &mut structure, ids)?;
 
@@ -62,6 +65,54 @@ pub fn mmcif_to_pdb_structure_with_ids(
     parse_remarks(parser, &mut structure)?;
 
     Ok(structure)
+}
+
+/// A CIF value without its quotes; `None` for `?`, `.` and empty values.
+fn plain_value(value: &str) -> Option<&str> {
+    let value = value.trim();
+    let quoted = value.len() > 1
+        && ((value.starts_with('"') && value.ends_with('"'))
+            || (value.starts_with('\'') && value.ends_with('\'')));
+    let value = if quoted {
+        value[1..value.len() - 1].trim()
+    } else {
+        value
+    };
+    (!value.is_empty() && value != "?" && value != ".").then_some(value)
+}
+
+/// Parse the unit cell from `_cell` and `_symmetry`.
+///
+/// Returns `None` unless all three lengths and all three angles are given.
+fn parse_unit_cell(parser: &MmcifParser) -> Option<crate::records::UnitCell> {
+    let cell = parser.get_category("cell")?.get_row(0)?;
+    let number = |name: &str| {
+        // A standard uncertainty in parentheses, as in `79.637(2)`, is dropped.
+        let value = plain_value(cell.get(name)?)?;
+        let value = value.split('(').next().unwrap_or(value);
+        value.parse::<f64>().ok().filter(|v| v.is_finite())
+    };
+    let space_group = parser
+        .get_category("symmetry")
+        .and_then(|category| category.get_row(0))
+        .and_then(|row| {
+            row.get("space_group_name_H-M")
+                .and_then(|v| plain_value(v))
+                .map(str::to_string)
+        });
+    Some(crate::records::UnitCell {
+        a: number("length_a")?,
+        b: number("length_b")?,
+        c: number("length_c")?,
+        alpha: number("angle_alpha")?,
+        beta: number("angle_beta")?,
+        gamma: number("angle_gamma")?,
+        space_group,
+        z: cell
+            .get("Z_PDB")
+            .and_then(|v| plain_value(v))
+            .and_then(|v| v.parse().ok()),
+    })
 }
 
 /// Parse header and title information

@@ -8,6 +8,7 @@ mod remark;
 mod residue;
 mod seqres;
 mod ssbond;
+mod unit_cell;
 
 // Re-export record types for easy access
 pub use atom::Atom;
@@ -18,3 +19,4 @@ pub use remark::Remark;
 pub use residue::Residue;
 pub use seqres::SeqRes;
 pub use ssbond::SSBond;
+pub use unit_cell::UnitCell;

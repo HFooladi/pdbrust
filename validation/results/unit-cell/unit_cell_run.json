@@ -1,0 +1,11 @@
+{
+  "component": "unit_cell",
+  "label": "unit-cell",
+  "pdbrust": "0.7.1",
+  "pdbrust_git": "v0.7.1-20-g0006bf4-dirty",
+  "gemmi": "0.7.5",
+  "python": "3.11.14",
+  "manifest": "parser_v1.tsv",
+  "files": 3909,
+  "date": "2026-12-18"
+}

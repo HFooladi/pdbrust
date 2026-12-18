@@ -13,6 +13,7 @@ README, the documentation or a publication should come from a file under `result
 | Analyses with and without the extra conformers | pdbrust itself | `run_altloc_effect.py` | available |
 | Alpha carbons (calcium ions share the name `CA`) | gemmi | `run_alpha_carbons.py` | available |
 | PDB writer, TER records | the original files | `run_writer.py` | available |
+| Unit cell (CRYST1, `_cell`) | gemmi and the original files | `run_unit_cell.py` | available |
 | Secondary structure (DSSP) | mkdssp | `run_dssp.py` | available |
 | lDDT | OpenStructure | `run_lddt.py` | available |
 | DockQ | DockQ v2 | `run_dockq.py` | available |

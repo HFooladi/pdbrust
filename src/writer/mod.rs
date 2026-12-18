@@ -33,10 +33,10 @@ pub fn write_pdb_file<P: AsRef<Path>>(structure: &PdbStructure, path: P) -> Resu
 ///
 /// # Records written
 ///
-/// HEADER, TITLE, REMARK, SEQRES, SSBOND, MODEL/ENDMDL, ATOM, HETATM, TER,
-/// CONECT and END. Other records of a file that was read (CRYST1, HELIX,
-/// SHEET, ANISOU and the rest) are not kept by the parser and so are not
-/// written.
+/// HEADER, TITLE, REMARK, SEQRES, SSBOND, CRYST1, MODEL/ENDMDL, ATOM, HETATM,
+/// TER, CONECT and END. Other records of a file that was read (HELIX, SHEET,
+/// ANISOU, ORIGX, SCALE and the rest) are not kept by the parser and so are
+/// not written.
 ///
 /// A TER record is written after the polymer of each chain: after the last
 /// residue with ATOM records in a run of atoms with the same chain ID, or
@@ -65,6 +65,9 @@ fn check_pdb_representable(structure: &PdbStructure) -> Result<(), PdbError> {
         check_width("element symbol", &atom.element, 2)?;
         pdb_number("atom serial number", atom.serial, 5)?;
         pdb_number("residue number", atom.residue_seq, 4)?;
+    }
+    if let Some(cell) = &structure.unit_cell {
+        cryst1_record(cell)?;
     }
     for seqres in &structure.seqres {
         check_width("SEQRES chain ID", &seqres.chain_id, 1)?;
@@ -111,6 +114,48 @@ fn pdb_number(what: &str, value: i32, width: u32) -> Result<String, PdbError> {
             "{what} {value} does not fit the PDB format; write mmCIF instead"
         ))
     })
+}
+
+/// Formats a CRYST1 record. Space group and Z are left out when not known.
+fn cryst1_record(cell: &crate::records::UnitCell) -> Result<String, PdbError> {
+    let too_large = |what: &str| {
+        PdbError::InvalidRecord(format!(
+            "unit cell {what} does not fit the PDB format; write mmCIF instead"
+        ))
+    };
+    let mut record = String::from("CRYST1");
+    for length in [cell.a, cell.b, cell.c] {
+        let field = format!("{length:9.3}");
+        if field.len() > 9 || !length.is_finite() {
+            return Err(too_large("length"));
+        }
+        record.push_str(&field);
+    }
+    for angle in [cell.alpha, cell.beta, cell.gamma] {
+        let field = format!("{angle:7.2}");
+        if field.len() > 7 || !angle.is_finite() {
+            return Err(too_large("angle"));
+        }
+        record.push_str(&field);
+    }
+    let space_group = cell.space_group.as_deref().unwrap_or("").trim();
+    if space_group.chars().count() > 11 {
+        return Err(too_large("space group"));
+    }
+    let z = match cell.z {
+        Some(z) => {
+            let field = format!("{z:>4}");
+            if field.len() > 4 {
+                return Err(too_large("Z value"));
+            }
+            field
+        }
+        None => String::new(),
+    };
+    if !space_group.is_empty() || !z.is_empty() {
+        record.push_str(&format!(" {space_group:<11}{z}"));
+    }
+    Ok(record.trim_end().to_string())
 }
 
 /// Writes all records; values must already have passed `check_pdb_representable`.
@@ -180,6 +225,11 @@ fn write_pdb_records<W: Write>(structure: &PdbStructure, writer: &mut W) -> Resu
             ssbond.sym2,
             ssbond.length
         )?;
+    }
+
+    // Write CRYST1 (after the other header records, before the coordinates)
+    if let Some(cell) = &structure.unit_cell {
+        writeln!(writer, "{}", cryst1_record(cell)?)?;
     }
 
     // Write MODEL/ATOM/ENDMDL records
@@ -545,6 +595,11 @@ pub fn write_mmcif<W: Write>(structure: &PdbStructure, mut writer: W) -> Result<
         write_struct_info(&mut writer, title)?;
     }
 
+    // Write _cell and _symmetry (unit cell)
+    if let Some(cell) = &structure.unit_cell {
+        write_cell_info(&mut writer, cell)?;
+    }
+
     // Write _atom_site loop (main content)
     write_atom_site_loop(&mut writer, structure)?;
 
@@ -600,6 +655,28 @@ fn write_entry_info<W: Write>(writer: &mut W, structure_id: &str) -> io::Result<
 fn write_struct_info<W: Write>(writer: &mut W, title: &str) -> io::Result<()> {
     writeln!(writer, "_struct.title   {}", cif_value(title))?;
     writeln!(writer, "#")?;
+    Ok(())
+}
+
+fn write_cell_info<W: Write>(writer: &mut W, cell: &crate::records::UnitCell) -> io::Result<()> {
+    writeln!(writer, "_cell.length_a      {}", cell.a)?;
+    writeln!(writer, "_cell.length_b      {}", cell.b)?;
+    writeln!(writer, "_cell.length_c      {}", cell.c)?;
+    writeln!(writer, "_cell.angle_alpha   {}", cell.alpha)?;
+    writeln!(writer, "_cell.angle_beta    {}", cell.beta)?;
+    writeln!(writer, "_cell.angle_gamma   {}", cell.gamma)?;
+    if let Some(z) = cell.z {
+        writeln!(writer, "_cell.Z_PDB         {z}")?;
+    }
+    writeln!(writer, "#")?;
+    if let Some(space_group) = &cell.space_group {
+        writeln!(
+            writer,
+            "_symmetry.space_group_name_H-M   {}",
+            cif_value(space_group)
+        )?;
+        writeln!(writer, "#")?;
+    }
     Ok(())
 }
 

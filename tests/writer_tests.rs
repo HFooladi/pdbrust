@@ -507,3 +507,207 @@ END
     let written = pdb_text(&parse_pdb_string(text).unwrap());
     assert!(records(&written, "TER").is_empty());
 }
+
+/// Issue #30: CRYST1 was neither read nor written.
+const WITH_CELL: &str = "\
+CRYST1   79.637   79.637   79.637 109.47 109.47 109.47 P 1           1          
+ATOM      1  N   GLU A   1      54.956  34.068  12.167  1.00  0.00           N  
+ATOM      2  CA  GLU A   1      55.620  34.900  13.180  1.00  0.00           C  
+TER       3      GLU A   1                                                      
+END
+";
+
+#[test]
+fn unit_cell_is_read_from_cryst1() {
+    let structure = parse_pdb_string(WITH_CELL).unwrap();
+    let cell = structure.unit_cell.expect("unit cell");
+    assert_eq!((cell.a, cell.b, cell.c), (79.637, 79.637, 79.637));
+    assert_eq!(
+        (cell.alpha, cell.beta, cell.gamma),
+        (109.47, 109.47, 109.47)
+    );
+    assert_eq!(cell.space_group.as_deref(), Some("P 1"));
+    assert_eq!(cell.z, Some(1));
+
+    assert!(parse_pdb_string(TWO_CHAINS).unwrap().unit_cell.is_none());
+}
+
+#[test]
+fn unit_cell_is_read_from_a_cryst1_record_without_space_group() {
+    // Simulation programs often write the six numbers only.
+    let text = "CRYST1   30.000   40.000   50.000  90.00  90.00  90.00\nEND\n";
+    let cell = parse_pdb_string(text).unwrap().unit_cell.unwrap();
+    assert_eq!((cell.a, cell.b, cell.c), (30.0, 40.0, 50.0));
+    assert_eq!(cell.space_group, None);
+    assert_eq!(cell.z, None);
+    assert_eq!(
+        records(&pdb_text(&parse_pdb_string(text).unwrap()), "CRYST1"),
+        ["CRYST1   30.000   40.000   50.000  90.00  90.00  90.00"]
+    );
+}
+
+#[test]
+fn the_file_of_issue_30_is_written_back_unchanged() {
+    let structure = parse_pdb_string(WITH_CELL).unwrap();
+    let text = pdb_text(&structure);
+    let trimmed =
+        |text: &str| -> Vec<String> { text.lines().map(|l| l.trim_end().to_string()).collect() };
+    assert_eq!(trimmed(&text), trimmed(WITH_CELL));
+}
+
+#[test]
+fn cryst1_is_written_with_the_space_group_of_a_crystal_structure() {
+    let line = "CRYST1   61.777   61.777  155.340  90.00  90.00 120.00 P 31 2 1      6";
+    let text = format!("{line}\nEND\n");
+    let written = pdb_text(&parse_pdb_string(&text).unwrap());
+    assert_eq!(records(&written, "CRYST1"), [line]);
+}
+
+#[test]
+fn unit_cell_survives_filters_and_mmcif() {
+    let structure = parse_pdb_string(WITH_CELL).unwrap();
+    let cell = structure.unit_cell.clone();
+
+    let cif = write_mmcif_string(&structure).unwrap();
+    assert_eq!(parse_mmcif_string(&cif).unwrap().unit_cell, cell);
+    #[cfg(feature = "filter")]
+    {
+        assert_eq!(structure.keep_only_ca().unit_cell, cell);
+        assert_eq!(structure.select("name CA").unwrap().unit_cell, cell);
+    }
+}
+
+#[test]
+fn a_unit_cell_too_large_for_the_pdb_format_is_rejected() {
+    let mut structure = parse_pdb_string(WITH_CELL).unwrap();
+    structure.unit_cell.as_mut().unwrap().a = 123456.0;
+    let mut buffer = Vec::new();
+    assert!(matches!(
+        write_pdb(&structure, &mut buffer),
+        Err(PdbError::InvalidRecord(_))
+    ));
+    assert!(buffer.is_empty());
+}
+
+#[test]
+fn every_unit_cell_value_that_does_not_fit_cryst1_is_rejected() {
+    let cell = || parse_pdb_string(WITH_CELL).unwrap();
+    let rejected = |structure: &PdbStructure| {
+        let mut buffer = Vec::new();
+        matches!(
+            write_pdb(structure, &mut buffer),
+            Err(PdbError::InvalidRecord(_))
+        ) && buffer.is_empty()
+    };
+
+    let mut structure = cell();
+    structure.unit_cell.as_mut().unwrap().alpha = 12345.0;
+    assert!(rejected(&structure), "angle");
+
+    let mut structure = cell();
+    structure.unit_cell.as_mut().unwrap().c = f64::NAN;
+    assert!(rejected(&structure), "length that is not a number");
+
+    let mut structure = cell();
+    structure.unit_cell.as_mut().unwrap().gamma = f64::INFINITY;
+    assert!(rejected(&structure), "angle that is not a number");
+
+    let mut structure = cell();
+    structure.unit_cell.as_mut().unwrap().space_group = Some("P 21 21 21 (long)".to_string());
+    assert!(rejected(&structure), "space group");
+
+    let mut structure = cell();
+    structure.unit_cell.as_mut().unwrap().z = Some(12345);
+    assert!(rejected(&structure), "Z");
+
+    // mmCIF has no such limits.
+    let mut structure = cell();
+    structure.unit_cell.as_mut().unwrap().a = 123456.0;
+    let cif = write_mmcif_string(&structure).unwrap();
+    assert_eq!(
+        parse_mmcif_string(&cif).unwrap().unit_cell.unwrap().a,
+        123456.0
+    );
+}
+
+#[test]
+fn cryst1_records_off_the_columns_or_without_numbers() {
+    // Free format, as some simulation programs write it.
+    let cell = parse_pdb_string("CRYST1 30.0 40.0 50.0 90.0 90.0 120.0\nEND\n")
+        .unwrap()
+        .unit_cell
+        .unwrap();
+    assert_eq!(
+        (cell.a, cell.b, cell.c, cell.gamma),
+        (30.0, 40.0, 50.0, 120.0)
+    );
+    assert_eq!((cell.space_group, cell.z), (None, None));
+
+    // No numbers (NMR entries), too few numbers, not numbers: no cell.
+    for text in [
+        "CRYST1                                                 P 1\nEND\n",
+        "CRYST1 30.0 40.0 50.0\nEND\n",
+        "CRYST1 a b c d e f\nEND\n",
+        "CRYST1      inf      inf      inf  90.00  90.00  90.00\nEND\n",
+    ] {
+        assert!(
+            parse_pdb_string(text).unwrap().unit_cell.is_none(),
+            "{text}"
+        );
+    }
+
+    // Space group without Z, and Z without space group, are written back.
+    let line = "CRYST1   30.000   40.000   50.000  90.00  90.00  90.00 P 21 21 21";
+    let written = pdb_text(&parse_pdb_string(&format!("{line}\nEND\n")).unwrap());
+    assert_eq!(records(&written, "CRYST1"), [line]);
+    let mut structure = parse_pdb_string(&format!("{line}\nEND\n")).unwrap();
+    let cell = structure.unit_cell.as_mut().unwrap();
+    cell.space_group = None;
+    cell.z = Some(4);
+    assert_eq!(
+        records(&pdb_text(&structure), "CRYST1"),
+        ["CRYST1   30.000   40.000   50.000  90.00  90.00  90.00               4"]
+    );
+}
+
+#[test]
+fn mmcif_unit_cell_values() {
+    let cif = |cell: &str| {
+        format!(
+            "data_test\n#\n{cell}#\nloop_\n_atom_site.group_PDB\n_atom_site.id\n_atom_site.type_symbol\n\
+             _atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n\
+             _atom_site.label_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n\
+             ATOM 1 C CA ALA A 1 1.0 2.0 3.0\n#\n"
+        )
+    };
+    let lengths = "_cell.length_a 61.777(2)\n_cell.length_b \"61.777\"\n_cell.length_c 155.34\n";
+    let angles = "_cell.angle_alpha 90\n_cell.angle_beta 90.00\n_cell.angle_gamma 120\n";
+
+    // Standard uncertainties and quotes are accepted; `?` means not given.
+    let text = cif(&format!(
+        "{lengths}{angles}_cell.Z_PDB ?\n#\n_symmetry.space_group_name_H-M 'P 31 2 1'\n"
+    ));
+    let cell = parse_mmcif_string(&text).unwrap().unit_cell.unwrap();
+    assert_eq!((cell.a, cell.b, cell.c), (61.777, 61.777, 155.34));
+    assert_eq!((cell.alpha, cell.beta, cell.gamma), (90.0, 90.0, 120.0));
+    assert_eq!(cell.space_group.as_deref(), Some("P 31 2 1"));
+    assert_eq!(cell.z, None);
+
+    // A cell without all six numbers is no cell.
+    let text = cif(&format!(
+        "{lengths}_cell.angle_alpha ?\n_cell.angle_beta 90\n_cell.angle_gamma 90\n"
+    ));
+    assert!(parse_mmcif_string(&text).unwrap().unit_cell.is_none());
+    assert!(parse_mmcif_string(&cif("")).unwrap().unit_cell.is_none());
+
+    // Written without Z and space group when they are not known.
+    let text = cif(&format!("{lengths}{angles}"));
+    let structure = parse_mmcif_string(&text).unwrap();
+    let written = write_mmcif_string(&structure).unwrap();
+    assert!(!written.contains("_cell.Z_PDB"));
+    assert!(!written.contains("_symmetry."));
+    assert_eq!(
+        parse_mmcif_string(&written).unwrap().unit_cell,
+        structure.unit_cell
+    );
+}
