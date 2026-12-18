@@ -428,3 +428,82 @@ fn mmcif_round_trip_preserves_atoms_of_example_files() {
         assert_same_atoms(&original, &reparsed, name);
     }
 }
+
+/// Issue #30: the writer emitted no TER records.
+const TWO_CHAINS: &str = "\
+ATOM      1  N   GLU A   1      54.956  34.068  12.167  1.00  0.00           N  
+ATOM      2  CA  GLU A   1      55.620  34.900  13.180  1.00  0.00           C  
+ATOM      3  C   GLU A   1      56.900  34.200  13.600  1.00  0.00           C  
+HETATM    4  N   NH2 A   2      57.900  34.900  14.100  1.00  0.00           N  
+TER       5      NH2 A   2                                                      
+ATOM      6  N   ALA B   1      10.000  10.000  10.000  1.00  0.00           N  
+ATOM      7  CA  ALA B   1      11.400  10.000  10.000  1.00  0.00           C  
+TER       8      ALA B   1                                                      
+HETATM    9 ZN    ZN A 101      30.000  30.000  30.000  1.00  0.00          ZN  
+HETATM   10  O   HOH B 201      40.000  40.000  40.000  1.00  0.00           O  
+END
+";
+
+#[test]
+fn ter_records_end_each_polymer_chain() {
+    let structure = parse_pdb_string(TWO_CHAINS).unwrap();
+    let text = pdb_text(&structure);
+
+    // After the amide cap bonded to chain A, and after chain B; none after
+    // the ion or the water.
+    assert_eq!(
+        records(&text, "TER"),
+        ["TER       5      NH2 A   2 ", "TER       8      ALA B   1 "]
+    );
+    let lines: Vec<&str> = text.lines().collect();
+    let after = |start: &str| {
+        let at = lines.iter().position(|l| l.starts_with(start)).unwrap();
+        &lines[at + 1][..3]
+    };
+    assert_eq!(after("HETATM    4"), "TER");
+    assert_eq!(after("ATOM      7"), "TER");
+
+    let reparsed = parse_pdb_string(&text).unwrap();
+    assert_same_atoms(&structure, &reparsed, "TER records");
+}
+
+#[test]
+fn ter_record_has_no_serial_number_when_the_next_atom_uses_it() {
+    let mut structure = parse_pdb_string(TWO_CHAINS).unwrap();
+    for (index, atom) in structure.atoms.iter_mut().enumerate() {
+        atom.serial = index as i32 + 1;
+    }
+    let text = pdb_text(&structure);
+    assert_eq!(
+        records(&text, "TER"),
+        ["TER              NH2 A   2 ", "TER              ALA B   1 "]
+    );
+}
+
+#[test]
+fn ter_records_are_written_in_every_model() {
+    let model = "\
+ATOM      1  N   ALA A   1      10.000  10.000  10.000  1.00  0.00           N  
+ATOM      2  CA  ALA A   1      11.400  10.000  10.000  1.00  0.00           C  
+";
+    let text = format!("MODEL        1\n{model}ENDMDL\nMODEL        2\n{model}ENDMDL\nEND\n");
+    let written = pdb_text(&parse_pdb_string(&text).unwrap());
+    assert_eq!(records(&written, "TER").len(), 2);
+    let lines: Vec<&str> = written.lines().collect();
+    for (index, line) in lines.iter().enumerate() {
+        if line.starts_with("TER") {
+            assert_eq!(lines[index + 1], "ENDMDL");
+        }
+    }
+}
+
+#[test]
+fn chains_without_atom_records_get_no_ter() {
+    let text = "\
+HETATM    1 ZN    ZN A 101      30.000  30.000  30.000  1.00  0.00          ZN  
+HETATM    2  O   HOH A 201      40.000  40.000  40.000  1.00  0.00           O  
+END
+";
+    let written = pdb_text(&parse_pdb_string(text).unwrap());
+    assert!(records(&written, "TER").is_empty());
+}

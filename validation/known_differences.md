@@ -188,3 +188,23 @@ give identical files.
 - Multi-model entries and mmCIF files.
 - Files without an element column, where the ion is recognised by its residue name `CA` (covered by a unit test
   only).
+
+## PDB writer vs the original files (`run_writer.py`, PDB-format files of `parser_v1`)
+
+Each file is read and written back; the TER records written are compared with those of the original.
+
+### Fixed
+
+Baseline `results/before-writer-ter`: no TER record was written (12,679 in the 1,909 original files). After
+(`results/fix-writer-ter`): 12,677 are written in the same place and none is added; 1,907 entries match in full.
+
+### Open
+
+- 7KZL and 8TM9 each have a chain made only of HETATM residues (a modified oligomer); it gets no TER record.
+- The writer still drops CRYST1 (issue #30) and every other record the parser does not keep.
+
+### Not compared
+
+- Files in which several molecules share a chain ID (simulation output): TER positions come from chain IDs, so
+  such molecules are not separated.
+- Whether other programs read the written files the same way as the originals.
