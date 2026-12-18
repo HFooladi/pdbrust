@@ -1130,6 +1130,137 @@ mod tests {
         assert!(acceptors.is_empty() && donors.is_empty());
     }
 
+    /// The four tetrahedral directions, scaled to a bond length.
+    fn tetrahedral(length: f64) -> [[f64; 3]; 4] {
+        let k = length / 3f64.sqrt();
+        [[k, k, k], [k, -k, -k], [-k, k, -k], [-k, -k, k]]
+    }
+
+    fn strings(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn a_guanidinium_group_is_positive_and_donates() {
+        let ([_, acceptors, donors, positive, negative], _) = roles(&ligand(&[
+            ("CZ", "C", [0.0, 0.0, 0.0]),
+            ("N1", "N", [1.33, 0.0, 0.0]),
+            ("N2", "N", [-0.665, 1.152, 0.0]),
+            ("N3", "N", [-0.665, -1.152, 0.0]),
+            ("CD", "C", [2.06, 1.26, 0.0]),
+        ]));
+        assert_eq!(positive, strings(&["N1", "N2", "N3"]));
+        assert_eq!(donors, strings(&["N1", "N2", "N3"]));
+        assert!(acceptors.is_empty() && negative.is_empty());
+    }
+
+    #[test]
+    fn a_sulfonate_is_negative_and_a_sulfonium_positive() {
+        let t = tetrahedral(1.45);
+        let c = tetrahedral(1.8)[3];
+        let ([_, acceptors, donors, positive, negative], _) = roles(&ligand(&[
+            ("S", "S", [0.0; 3]),
+            ("O1", "O", t[0]),
+            ("O2", "O", t[1]),
+            ("O3", "O", t[2]),
+            ("C", "C", c),
+        ]));
+        assert_eq!(negative, strings(&["O1", "O2", "O3", "S"]));
+        assert_eq!(acceptors, strings(&["O1", "O2", "O3"]));
+        assert!(donors.is_empty() && positive.is_empty());
+
+        let t = tetrahedral(1.8);
+        let ([_, _, _, positive, negative], _) = roles(&ligand(&[
+            ("S", "S", [0.0; 3]),
+            ("C1", "C", t[0]),
+            ("C2", "C", t[1]),
+            ("C3", "C", t[2]),
+        ]));
+        assert_eq!(positive, strings(&["S"]));
+        assert!(negative.is_empty());
+    }
+
+    #[test]
+    fn amines_by_number_of_substituents() {
+        let t = tetrahedral(1.48);
+        let atoms = [
+            ("N", "N", [0.0; 3]),
+            ("C1", "C", t[0]),
+            ("C2", "C", t[1]),
+            ("C3", "C", t[2]),
+            ("C4", "C", t[3]),
+        ];
+        // Quaternary: charged, no hydrogen, no lone pair.
+        let ([_, acceptors, donors, positive, _], _) = roles(&ligand(&atoms));
+        assert_eq!(positive, strings(&["N"]));
+        assert!(acceptors.is_empty() && donors.is_empty());
+        // Tertiary: charged, accepts, no hydrogen to place.
+        let ([_, acceptors, donors, positive, _], _) = roles(&ligand(&atoms[..4]));
+        assert_eq!((acceptors, positive), (strings(&["N"]), strings(&["N"])));
+        assert!(donors.is_empty());
+        // Secondary: charged, accepts and donates.
+        let ([_, acceptors, donors, positive, _], _) = roles(&ligand(&atoms[..3]));
+        assert_eq!(
+            (acceptors, donors, positive),
+            (strings(&["N"]), strings(&["N"]), strings(&["N"]))
+        );
+    }
+
+    #[test]
+    fn a_nitrile_nitrogen_accepts_only() {
+        let ([_, acceptors, donors, positive, _], _) = roles(&ligand(&[
+            ("C1", "C", [0.0, 0.0, 0.0]),
+            ("C2", "C", [1.46, 0.0, 0.0]),
+            ("N", "N", [2.62, 0.0, 0.0]),
+        ]));
+        assert_eq!(acceptors, strings(&["N"]));
+        assert!(donors.is_empty() && positive.is_empty());
+    }
+
+    #[test]
+    fn five_membered_rings_with_two_heteroatoms() {
+        let names = ["X1", "C2", "N3", "C4", "C5"];
+        // Imidazole: which nitrogen has the hydrogen cannot be told.
+        let imidazole = ring_of(
+            &["N1", "C2", "N3", "C4", "C5"],
+            &["N", "C", "N", "C", "C"],
+            polygon(5, 1.17, 0.0),
+        );
+        let ([_, acceptors, donors, positive, _], rings) = roles(&ligand(&imidazole));
+        assert_eq!(
+            (acceptors, donors),
+            (strings(&["N1", "N3"]), strings(&["N1", "N3"]))
+        );
+        assert!(positive.is_empty());
+        assert_eq!(rings, 1);
+        // Oxazole: the oxygen gives its lone pair to the ring, the nitrogen accepts.
+        let oxazole = ring_of(&names, &["O", "C", "N", "C", "C"], polygon(5, 1.17, 0.0));
+        let ([_, acceptors, donors, _, _], rings) = roles(&ligand(&oxazole));
+        assert_eq!(acceptors, strings(&["N3"]));
+        assert!(donors.is_empty());
+        assert_eq!(rings, 1);
+    }
+
+    #[test]
+    fn a_ring_nitrogen_next_to_a_carbonyl_donates() {
+        // 2-pyridone: the ring nitrogen carries the hydrogen, the oxygen accepts.
+        let mut atoms = ring_of(
+            &["N1", "C2", "C3", "C4", "C5", "C6"],
+            &["N", "C", "C", "C", "C", "C"],
+            polygon(6, 1.39, 0.0),
+        );
+        let c2 = atoms[1].2;
+        atoms.push((
+            "O2",
+            "O",
+            [c2[0] * (2.62 / 1.39), c2[1] * (2.62 / 1.39), 0.0],
+        ));
+        let ([_, acceptors, donors, _, negative], _) = roles(&ligand(&atoms));
+        assert_eq!(acceptors, strings(&["O2"]));
+        assert_eq!(donors, strings(&["N1"]));
+        assert!(negative.is_empty());
+    }
+
     #[test]
     fn elements_are_read_from_the_name_when_the_column_is_empty() {
         let mut structure = ligand(&[

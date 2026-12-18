@@ -258,7 +258,7 @@ Test files:
 - `tests/rcsb_tests.rs` - 28 tests (11 network tests ignored by default)
 - `tests/rcsb_async_tests.rs` - 24 tests (12 unit tests + 12 network tests ignored)
 - `tests/dssp_tests.rs` - 34 tests (secondary structure assignment)
-- `tests/interaction_tests.rs` - 24 tests (protein-ligand interactions)
+- `tests/interaction_tests.rs` - 26 tests (protein-ligand interactions)
 - `tests/ligand_quality_tests.rs` - 21 tests (PoseBusters-style pose validation)
 - `tests/dockq_tests.rs` - 21 tests (DockQ v2 interface quality assessment)
 

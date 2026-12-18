@@ -535,6 +535,60 @@ fn a_lysine_above_a_ring_is_a_cation_pi_interaction() {
 }
 
 #[test]
+fn a_ligand_ammonium_above_a_protein_ring_is_a_cation_pi_interaction() {
+    let mut atoms = phenylalanine_ring();
+    let k = 1.48 / 3f64.sqrt();
+    let n = [0.0, 0.0, 4.0];
+    atoms.push((true, "N", "TMA", 'A', 101, n, "N"));
+    for (name, d) in [
+        ("C1", [k, k, k]),
+        ("C2", [k, -k, -k]),
+        ("C3", [-k, k, -k]),
+        ("C4", [-k, -k, k]),
+    ] {
+        atoms.push((
+            true,
+            name,
+            "TMA",
+            'A',
+            101,
+            [n[0] + d[0], n[1] + d[1], n[2] + d[2]],
+            "C",
+        ));
+    }
+    let profile = build(&atoms).ligand_interactions("TMA").unwrap();
+    assert_eq!(profile.pi_cations.len(), 1);
+    let found = &profile.pi_cations[0];
+    assert!(!found.protein_is_charged);
+    assert_eq!(found.protein_resname, "PHE");
+    assert_eq!(found.charged_atoms, ["N"]);
+    assert_eq!(found.ring_atoms, PHE_RING);
+    assert!((found.distance - 4.0).abs() < 1e-6);
+    assert!(profile.salt_bridges.is_empty() && profile.hydrogen_bonds.is_empty());
+}
+
+#[test]
+fn a_ligand_hydroxyl_donates_to_a_backbone_oxygen() {
+    let structure = build(&[
+        (false, "CA", "GLY", 'A', 1, [-0.8, -1.3, 0.0], "C"),
+        (false, "C", "GLY", 'A', 1, [0.0, 0.0, 0.0], "C"),
+        (false, "O", "GLY", 'A', 1, [1.23, 0.0, 0.0], "O"),
+        (true, "O1", "EOH", 'A', 101, [4.0, 0.0, 0.0], "O"),
+        (true, "C1", "EOH", 'A', 101, [4.5, 1.34, 0.0], "C"),
+        (true, "C2", "EOH", 'A', 101, [6.0, 1.5, 0.0], "C"),
+    ]);
+    let profile = structure.ligand_interactions("EOH").unwrap();
+    assert_eq!(profile.hydrogen_bonds.len(), 1);
+    let bond = &profile.hydrogen_bonds[0];
+    assert!(!bond.is_protein_donor);
+    assert_eq!(
+        (bond.protein_atom.as_str(), bond.ligand_atom.as_str()),
+        ("O", "O1")
+    );
+    assert!((bond.distance - 2.77).abs() < 1e-6);
+}
+
+#[test]
 fn a_metal_ion_has_contacts_but_none_of_these_interactions() {
     let structure = build(&[
         (false, "CG", "HIS", 'A', 1, [0.0, 0.0, 0.0], "C"),
