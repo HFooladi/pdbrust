@@ -532,15 +532,16 @@ println!("Found {} ligands: {:?}", ligands.len(), ligands);
 **PoseBusters-style checks:**
 - **Distance check**: Detects atom pairs closer than 0.75 × sum of van der Waals radii
 - **Volume overlap**: Calculates percentage of ligand volume overlapping with protein (<7.5% threshold)
-- **Cofactor clashes**: Checks for clashes with other HETATM atoms
+- **Cofactor clashes**: Checks for clashes with other HETATM atoms (van der Waals radii for organic cofactors, covalent radii for metal ions and other inorganic cofactors)
+- Hydrogens are left out; radii are those of RDKit. Compared with PoseBusters in `validation/run_posebusters.py`
 
 **VdW radii functions:**
 ```rust
 use pdbrust::ligand_quality::{vdw_radius, covalent_radius};
 
 let r_carbon = vdw_radius("C");    // 1.70 Å
-let r_oxygen = vdw_radius("O");    // 1.52 Å
-let r_cov = covalent_radius("FE"); // 1.52 Å
+let r_oxygen = vdw_radius("O");    // 1.55 Å
+let r_cov = covalent_radius("FE"); // 1.32 Å
 ```
 
 ### DockQ Interface Quality (feature: dockq)

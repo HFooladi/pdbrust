@@ -4,70 +4,100 @@
 //! the PoseBusters methodology. Volume overlap is defined as the percentage
 //! of ligand volume that intersects with protein volume.
 
-use super::clash::get_volume_radius;
+use super::clash::{get_volume_radius, is_hydrogen};
 use super::{VOLUME_GRID_SPACING, VOLUME_VDW_SCALING};
 use crate::records::Atom;
 
-/// Calculate the volume overlap between ligand and protein atoms.
+/// Reach of the soft shell around an atom, beyond its scaled radius (Å).
+const SHELL_WIDTH: f64 = 0.25;
+
+/// Weight of a grid point at distance `d` from an atom of scaled radius `r`:
+/// 3 inside the radius, 2 and 1 in two shells of 0.25 Å around it.
+#[inline]
+fn shape_value(distance_sq: f64, radius: f64) -> u8 {
+    if distance_sq <= radius * radius {
+        3
+    } else if distance_sq <= (radius + SHELL_WIDTH).powi(2) {
+        2
+    } else if distance_sq <= (radius + 2.0 * SHELL_WIDTH).powi(2) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Calls `visit(grid index, value)` for every grid point an atom reaches.
+fn for_each_grid_point(atom: &Atom, mut visit: impl FnMut((i32, i32, i32), u8)) {
+    let radius = get_volume_radius(&atom.element, VOLUME_VDW_SCALING);
+    let reach = radius + 2.0 * SHELL_WIDTH;
+    let range = |center: f64| {
+        let low = ((center - reach) / VOLUME_GRID_SPACING).ceil() as i32;
+        let high = ((center + reach) / VOLUME_GRID_SPACING).floor() as i32;
+        low..=high
+    };
+    for i in range(atom.x) {
+        let dx = i as f64 * VOLUME_GRID_SPACING - atom.x;
+        for j in range(atom.y) {
+            let dy = j as f64 * VOLUME_GRID_SPACING - atom.y;
+            for k in range(atom.z) {
+                let dz = k as f64 * VOLUME_GRID_SPACING - atom.z;
+                let value = shape_value(dx * dx + dy * dy + dz * dz, radius);
+                if value > 0 {
+                    visit((i, j, k), value);
+                }
+            }
+        }
+    }
+}
+
+/// Calculate the percentage of ligand volume overlapping with protein atoms.
 ///
-/// Uses a grid-based approach where:
-/// 1. A 3D grid is created around the ligand atoms
-/// 2. Grid points inside ligand atom spheres are counted
-/// 3. Grid points also inside protein atom spheres are counted
-/// 4. Overlap percentage = shared_points / ligand_points × 100
+/// Follows the shape overlap PoseBusters uses (RDKit's `ShapeTverskyIndex`
+/// with alpha 1 and beta 0). Each molecule is drawn on a grid of 0.5 Å
+/// spacing: a grid point has weight 3 within 0.8 × the van der Waals radius of
+/// an atom, 2 within 0.25 Å beyond that, 1 within 0.5 Å beyond, and takes the
+/// largest weight of any atom. The overlap is the sum over grid points of the
+/// smaller of the two weights, divided by the sum of the ligand's weights.
+/// Hydrogens are left out.
+///
+/// RDKit lays its grid along the principal axes of the ligand, so values
+/// differ slightly from PoseBusters' (0.1 percentage points at the median).
 ///
 /// # Arguments
 ///
 /// * `ligand_atoms` - Atoms belonging to the ligand
-/// * `protein_atoms` - Atoms belonging to the protein (including nearby atoms)
+/// * `protein_atoms` - Protein atoms to check overlap against
 ///
 /// # Returns
 ///
-/// The volume overlap percentage (0.0 to 100.0).
-/// Returns 0.0 if the ligand has no atoms or volume.
+/// Percentage of ligand volume that overlaps with protein (0-100).
 pub fn calculate_volume_overlap(ligand_atoms: &[&Atom], protein_atoms: &[&Atom]) -> f64 {
-    if ligand_atoms.is_empty() {
+    use std::collections::HashMap;
+
+    // Grid point -> (ligand weight, protein weight). Only points the ligand
+    // reaches are stored, so the cost does not depend on how far apart the
+    // ligand atoms are.
+    let mut grid: HashMap<(i32, i32, i32), (u8, u8)> = HashMap::new();
+    for atom in ligand_atoms.iter().filter(|a| !is_hydrogen(a)) {
+        for_each_grid_point(atom, |index, value| {
+            let entry = grid.entry(index).or_insert((0, 0));
+            entry.0 = entry.0.max(value);
+        });
+    }
+    if grid.is_empty() {
         return 0.0;
     }
-
-    // Get bounding box for the ligand with padding for atom radii
-    let (min_coords, max_coords) = get_padded_bounding_box(ligand_atoms);
-
-    // Count grid points
-    let mut ligand_points = 0u64;
-    let mut overlap_points = 0u64;
-
-    // Iterate over grid
-    let mut x = min_coords.0;
-    while x <= max_coords.0 {
-        let mut y = min_coords.1;
-        while y <= max_coords.1 {
-            let mut z = min_coords.2;
-            while z <= max_coords.2 {
-                let point = (x, y, z);
-
-                // Check if point is inside any ligand atom
-                if is_inside_any_atom(point, ligand_atoms) {
-                    ligand_points += 1;
-
-                    // Check if point is also inside any protein atom
-                    if is_inside_any_atom(point, protein_atoms) {
-                        overlap_points += 1;
-                    }
-                }
-
-                z += VOLUME_GRID_SPACING;
+    for atom in protein_atoms.iter().filter(|a| !is_hydrogen(a)) {
+        for_each_grid_point(atom, |index, value| {
+            if let Some(entry) = grid.get_mut(&index) {
+                entry.1 = entry.1.max(value);
             }
-            y += VOLUME_GRID_SPACING;
-        }
-        x += VOLUME_GRID_SPACING;
+        });
     }
 
-    if ligand_points == 0 {
-        return 0.0;
-    }
-
-    (overlap_points as f64 / ligand_points as f64) * 100.0
+    let ligand: u64 = grid.values().map(|(l, _)| *l as u64).sum();
+    let shared: u64 = grid.values().map(|(l, p)| (*l).min(*p) as u64).sum();
+    shared as f64 / ligand as f64 * 100.0
 }
 
 /// Calculate an approximate ligand volume using grid counting.

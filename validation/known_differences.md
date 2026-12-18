@@ -233,18 +233,35 @@ of the original file in all 1,902 PDB files.
 tools read the primary conformer as written by pdbrust. Only the checks pdbrust implements are compared
 (distance to protein, volume overlap with protein, distance to cofactors).
 
-### Open — to be fixed
+### Fixed
 
-Baseline `results/main-d85af88`: the verdict is the same as PoseBusters' for 79.8% of ligand types on distance
-to protein, 86.6% on volume overlap and 93.5% on distance to cofactors. The volume overlap value is within one
-percentage point for 24.3%.
+Baseline `results/main-d85af88`: same verdict as PoseBusters for 79.8% of ligand types on distance to protein,
+86.6% on volume overlap, 93.5% on distance to cofactors; volume overlap within one percentage point for 24.3%;
+5,402 s in total, 1,502 s for the 39 NAG groups of 1Q5B. After (`results/fix-ligand-checks-parity`), with CONECT
+records removed so that both tools see the same input: 100% on distance to protein with the same number of
+clashing pairs for every ligand type, 99.6% on volume overlap, 99.6% on distance to cofactors; volume overlap
+within one percentage point for 98.6%; 36 s in total.
 
-- pdbrust passes, PoseBusters fails (300 on distance to protein): mostly metal ions (ZN, CA, MG, NA, CU, MN, FE)
-  and haem. pdbrust's van der Waals radii for metals are smaller than RDKit's.
-- pdbrust fails, PoseBusters passes (64): entries with hydrogen atoms. pdbrust counts hydrogens; PoseBusters
-  leaves them out.
-- Time: pdbrust took 5,402 s in total against 398 s for the PoseBusters checks, and 1,502 s for the 39 NAG
-  groups of 1Q5B. The volume grid spans every copy of the ligand type at once.
+- Hydrogens were counted; PoseBusters leaves them out.
+- Radii were Bondi/Alvarez values with small metal radii; PoseBusters uses RDKit's table.
+- Metal cofactors were judged at 0.5 × van der Waals radii; PoseBusters uses 0.75 × covalent radii for
+  inorganic cofactors.
+- The volume overlap used hard spheres; RDKit's shape has two soft shells of 0.25 A around each atom.
+- The volume grid spanned every copy of the ligand type at once.
+
+### Accepted
+
+- **CONECT records.** pdbrust leaves out atom pairs that the file lists as bonded (covalent links, metal
+  coordination); PoseBusters does not read them. As pdbrust reports, the distance-to-protein verdict agrees for
+  87.3% and the cofactor verdict for 95.8%; in every case of disagreement pdbrust passes and PoseBusters fails.
+  Docking output has no such records between ligand and protein.
+- **Heavy water.** PoseBusters treats only `HOH` as water, so `DOD` counts as an organic cofactor there; this
+  accounts for the 9 ligand types whose cofactor clash count still differs, 8 of them with a different verdict
+  (in 2GVE, 3INS, 3Q3L, 3TMJ, 4Q49, 4QXK, 4RSG, 5MO1, 6D4L).
+- **Volume overlap near the threshold.** RDKit lays its grid along the principal axes of the ligand; pdbrust's
+  grid is along the coordinate axes. Values differ by 0.09 percentage points at the median and 2.5 at most,
+  which changes the verdict for 8 ligand types close to 7.5%.
+- PoseBusters gives no smallest distance for 15 ligand types with no protein atom within 6 A.
 
 ### Not compared
 
@@ -254,3 +271,4 @@ percentage point for 24.3%.
   does not implement.
 - Distance to waters.
 - 6 ligand types that RDKit could not read from the PDB text (3DWD, 3OW8, 4CPA, 4E74).
+- pdbrust checks every residue with the given name together as one ligand; PoseBusters was given the same atoms.

@@ -49,6 +49,7 @@ COLUMNS = [
     "cofactor_clashes_pdbrust", "organic_clashes_pb", "inorganic_clashes_pb",
     "cofactor_pass_pdbrust", "cofactor_pass_pb",
     "seconds_pdbrust", "seconds_pb", "note",
+    "protein_clashes_no_conect", "distance_pass_no_conect", "cofactor_clashes_no_conect", "cofactor_pass_no_conect",
 ]  # fmt: skip
 PROTEIN_ONLY = {"hydrogens", "organic_cofactors", "inorganic_cofactors", "waters"}
 ORGANIC_ONLY = {"hydrogens", "protein", "inorganic_cofactors", "waters"}
@@ -91,6 +92,8 @@ def run_entry(job):
             text = out.read_text()
         if not any(line.startswith("ATOM  ") for line in text.splitlines()):
             return rows
+        # PoseBusters does not read CONECT records; pdbrust skips atom pairs they list as bonded.
+        without_conect = pdbrust.parse_pdb_string("\n".join(l for l in text.splitlines() if not l.startswith("CONECT")) + "\n")
     except BaseException as error:  # noqa: BLE001
         if isinstance(error, (KeyboardInterrupt, SystemExit)):
             raise
@@ -103,11 +106,12 @@ def run_entry(job):
             start = time.perf_counter()
             report = structure.ligand_pose_quality(name)
             row["seconds_pdbrust"] = round(time.perf_counter() - start, 3)
+            unbonded = without_conect.ligand_pose_quality(name)
 
             start = time.perf_counter()
             ligand_block, rest_block = split_pdb(text, name)
             mol_pred, mol_cond = read_mol(ligand_block), read_mol(rest_block)
-            if mol_pred is None or mol_cond is None or report is None:
+            if mol_pred is None or mol_cond is None or report is None or unbonded is None:
                 row.update(status="error", note="could not be read")
                 rows.append(row)
                 continue
@@ -126,7 +130,7 @@ def run_entry(job):
                 copies=len(residues),
                 ligand_atoms=report.ligand_atom_count,
                 min_distance_pdbrust=round(report.min_protein_ligand_distance, 3),
-                min_distance_pb=round(float(protein["results"]["smallest_distance"]), 3),
+                min_distance_pb=round(float(protein["results"]["smallest_distance"]), 3),  # nan: no protein atom within 6 A
                 protein_clashes_pdbrust=report.num_clashes,
                 protein_clashes_pb=clashes(protein),
                 distance_pass_pdbrust=report.passes_distance_check,
@@ -140,6 +144,10 @@ def run_entry(job):
                 inorganic_clashes_pb=clashes(inorganic),
                 cofactor_pass_pdbrust=not report.has_cofactor_clash,
                 cofactor_pass_pb=bool(organic["results"]["no_clashes"]) and bool(inorganic["results"]["no_clashes"]),
+                protein_clashes_no_conect=unbonded.num_clashes,
+                distance_pass_no_conect=unbonded.passes_distance_check,
+                cofactor_clashes_no_conect=unbonded.num_cofactor_clashes,
+                cofactor_pass_no_conect=not unbonded.has_cofactor_clash,
             )
         except BaseException as error:  # noqa: BLE001
             if isinstance(error, (KeyboardInterrupt, SystemExit)):
@@ -153,19 +161,24 @@ def summarize(rows, info):
     ok = [r for r in rows if r["status"] == "ok"]
     n = len(ok)
 
-    def agree(a, b):
-        return sum(str(r[a]) == str(r[b]) for r in ok)
+    def pct(x, total=None):
+        total = n if total is None else total
+        return f"{100 * x / total:.1f}%" if total else "n/a"
 
-    def table(a, b):
-        """pass/pass, pass/fail, fail/pass, fail/fail for pdbrust/PoseBusters."""
+    def verdict_row(label, a, b):
         cells = {(x, y): 0 for x in ("True", "False") for y in ("True", "False")}
         for r in ok:
             cells[(str(r[a]), str(r[b]))] += 1
-        return cells
+        same = cells[("True", "True")] + cells[("False", "False")]
+        return (
+            f"| {label} | {cells[('True', 'True')]} | {cells[('False', 'False')]} | {cells[('True', 'False')]} "
+            f"| {cells[('False', 'True')]} | {same} ({pct(same)}) |"
+        )
 
-    def pct(x):
-        return f"{100 * x / n:.1f}%" if n else "n/a"
-
+    header = [
+        "| Check | Both pass | Both fail | pdbrust passes, PoseBusters fails | pdbrust fails, PoseBusters passes | Same verdict |",
+        "|---|---|---|---|---|---|",
+    ]
     lines = [
         f"# Ligand pose checks vs PoseBusters: {info['label']}",
         "",
@@ -179,40 +192,69 @@ def summarize(rows, info):
         "covalently attached groups and modified residues, which sit closer to the protein than a docked "
         "ligand would.",
         "",
-        "| Check | Both pass | Both fail | pdbrust passes, PoseBusters fails | pdbrust fails, PoseBusters passes | Same verdict |",
-        "|---|---|---|---|---|---|",
+        "## As pdbrust reports",
+        "",
+        "pdbrust leaves out atom pairs that the CONECT records of the file list as bonded (covalent links, metal "
+        "coordination). PoseBusters does not read CONECT records.",
+        "",
+        *header,
+        verdict_row("Distance to protein", "distance_pass_pdbrust", "distance_pass_pb"),
+        verdict_row("Volume overlap with protein", "overlap_pass_pdbrust", "overlap_pass_pb"),
+        verdict_row("Distance to cofactors", "cofactor_pass_pdbrust", "cofactor_pass_pb"),
     ]
-    for label, a, b in [
-        ("Distance to protein", "distance_pass_pdbrust", "distance_pass_pb"),
-        ("Volume overlap with protein", "overlap_pass_pdbrust", "overlap_pass_pb"),
-        ("Distance to cofactors", "cofactor_pass_pdbrust", "cofactor_pass_pb"),
-    ]:
-        c = table(a, b)
-        same = c[("True", "True")] + c[("False", "False")]
-        lines.append(f"| {label} | {c[('True', 'True')]} | {c[('False', 'False')]} | {c[('True', 'False')]} | {c[('False', 'True')]} | {same} ({pct(same)}) |")
+    if ok and ok[0].get("distance_pass_no_conect") not in (None, ""):
+        pairs = sum(int(r["protein_clashes_no_conect"]) == int(r["protein_clashes_pb"]) for r in ok)
+        cofactor_pairs = sum(
+            int(r["cofactor_clashes_no_conect"]) == int(r["organic_clashes_pb"]) + int(r["inorganic_clashes_pb"]) for r in ok
+        )
+        lines += [
+            "",
+            "## Same input: CONECT records removed",
+            "",
+            *header,
+            verdict_row("Distance to protein", "distance_pass_no_conect", "distance_pass_pb"),
+            verdict_row("Distance to cofactors", "cofactor_pass_no_conect", "cofactor_pass_pb"),
+            "",
+            f"Number of clashing atom pairs equal: with protein {pairs} of {n} ({pct(pairs)}), "
+            f"with cofactors {cofactor_pairs} of {n} ({pct(cofactor_pairs)}).",
+        ]
 
-    distance = sum(abs(float(r["min_distance_pdbrust"]) - float(r["min_distance_pb"])) <= 0.002 for r in ok)
-    overlap_diffs = sorted(abs(float(r["overlap_pct_pdbrust"]) - float(r["overlap_pct_pb"])) for r in ok)
+    def number(value):
+        try:
+            return float(value)
+        except ValueError:
+            return float("nan")
+
+    measured = [r for r in ok if not math.isnan(number(r["min_distance_pb"]))]
+    distance = sum(abs(number(r["min_distance_pdbrust"]) - number(r["min_distance_pb"])) <= 0.002 for r in measured)
+    overlap_diffs = sorted(abs(number(r["overlap_pct_pdbrust"]) - number(r["overlap_pct_pb"])) for r in ok)
     lines += [
+        "",
+        "## Values",
         "",
         "| Value | Agreement |",
         "|---|---|",
-        f"| Smallest ligand-protein distance within 0.002 A | {distance} of {n} ({pct(distance)}) |",
-        f"| Number of clashing atom pairs with protein equal | {agree('protein_clashes_pdbrust', 'protein_clashes_pb')} of {n} |",
+        f"| Smallest ligand-protein distance within 0.002 A | {distance} of {len(measured)} ({pct(distance, len(measured))}); "
+        f"PoseBusters gives no value for {n - len(measured)} with no protein atom within 6 A |",
     ]
     if overlap_diffs:
         within = sum(d <= 1.0 for d in overlap_diffs)
-        lines.append(f"| Volume overlap within 1 percentage point | {within} of {n} ({pct(within)}); median difference {overlap_diffs[n // 2]:.2f}, largest {overlap_diffs[-1]:.2f} |")
+        lines.append(
+            f"| Volume overlap within 1 percentage point | {within} of {n} ({pct(within)}); "
+            f"median difference {overlap_diffs[n // 2]:.2f}, largest {overlap_diffs[-1]:.2f} |"
+        )
     for tool in ("pdbrust", "pb"):
-        times = sorted(float(r[f"seconds_{tool}"]) for r in ok)
+        times = sorted(number(r[f"seconds_{tool}"]) for r in ok)
         if times:
             name = "pdbrust" if tool == "pdbrust" else "PoseBusters checks"
-            lines.append(f"| Time per ligand type, {name} | median {times[len(times) // 2]:.3f} s, largest {times[-1]:.1f} s, total {sum(times):.0f} s |")
+            lines.append(
+                f"| Time per ligand type, {name} | median {times[len(times) // 2]:.3f} s, "
+                f"largest {times[-1]:.1f} s, total {sum(times):.0f} s |"
+            )
     errors = [r for r in rows if r["status"] == "error"]
     if errors:
         lines += ["", f"{len(errors)} ligand types could not be compared."]
     return "\n".join(lines) + "\n"
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])

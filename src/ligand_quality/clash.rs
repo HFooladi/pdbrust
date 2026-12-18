@@ -4,7 +4,10 @@
 //! the PoseBusters methodology.
 
 use super::CLASH_VDW_MULTIPLIER;
-use super::radii::{is_metal, min_contact_distance, vdw_radius};
+use super::radii::{
+    is_hydrogen_element, is_inorganic_cofactor, min_contact_distance,
+    min_covalent_contact_distance, vdw_radius,
+};
 use crate::records::Atom;
 
 /// Represents a steric clash between two atoms.
@@ -88,8 +91,8 @@ pub fn detect_clashes(
 ) -> Vec<AtomClash> {
     let mut clashes = Vec::new();
 
-    for lig_atom in ligand_atoms {
-        for prot_atom in protein_atoms {
+    for lig_atom in ligand_atoms.iter().filter(|a| !is_hydrogen(a)) {
+        for prot_atom in protein_atoms.iter().filter(|a| !is_hydrogen(a)) {
             // Skip if atoms are bonded (covalent ligand case)
             if is_bonded(lig_atom.serial, prot_atom.serial, connected_pairs) {
                 continue;
@@ -121,8 +124,9 @@ pub fn detect_clashes(
 /// Detect clashes between ligand atoms and cofactor/other HETATM atoms.
 ///
 /// Uses the same methodology as protein clash detection but distinguishes
-/// between organic cofactors (vdW-based) and metal ions (covalent-based
-/// for coordination).
+/// between organic cofactors (0.75 × sum of van der Waals radii) and inorganic
+/// cofactors such as metal ions (0.75 × sum of covalent radii). Hydrogens are
+/// left out.
 ///
 /// # Arguments
 ///
@@ -140,8 +144,8 @@ pub fn detect_cofactor_clashes(
 ) -> Vec<AtomClash> {
     let mut clashes = Vec::new();
 
-    for lig_atom in ligand_atoms {
-        for cof_atom in cofactor_atoms {
+    for lig_atom in ligand_atoms.iter().filter(|a| !is_hydrogen(a)) {
+        for cof_atom in cofactor_atoms.iter().filter(|a| !is_hydrogen(a)) {
             // Skip if atoms are bonded
             if is_bonded(lig_atom.serial, cof_atom.serial, connected_pairs) {
                 continue;
@@ -149,15 +153,19 @@ pub fn detect_cofactor_clashes(
 
             let distance = calculate_distance(lig_atom, cof_atom);
 
-            // For metal cofactors, use a more permissive threshold
-            // as coordination distances can be shorter
-            let scale = if is_metal(&cof_atom.element) || is_metal(&lig_atom.element) {
-                0.5 // More permissive for metals
+            // As in PoseBusters: covalent radii for inorganic cofactors (metal
+            // ions, halides, sulfate and the like), because coordination
+            // brings them closer than van der Waals contact; van der Waals
+            // radii for organic cofactors.
+            let expected_min = if is_inorganic_cofactor(&cof_atom.element, &cof_atom.residue_name) {
+                min_covalent_contact_distance(
+                    &lig_atom.element,
+                    &cof_atom.element,
+                    CLASH_VDW_MULTIPLIER,
+                )
             } else {
-                CLASH_VDW_MULTIPLIER
+                min_contact_distance(&lig_atom.element, &cof_atom.element, CLASH_VDW_MULTIPLIER)
             };
-
-            let expected_min = min_contact_distance(&lig_atom.element, &cof_atom.element, scale);
 
             if distance < expected_min {
                 clashes.push(AtomClash::new(cof_atom, lig_atom, distance, expected_min));
@@ -188,8 +196,8 @@ pub fn detect_cofactor_clashes(
 pub fn find_min_distance(ligand_atoms: &[&Atom], protein_atoms: &[&Atom]) -> f64 {
     let mut min_dist = f64::INFINITY;
 
-    for lig_atom in ligand_atoms {
-        for prot_atom in protein_atoms {
+    for lig_atom in ligand_atoms.iter().filter(|a| !is_hydrogen(a)) {
+        for prot_atom in protein_atoms.iter().filter(|a| !is_hydrogen(a)) {
             let distance = calculate_distance(lig_atom, prot_atom);
             if distance < min_dist {
                 min_dist = distance;
@@ -201,6 +209,19 @@ pub fn find_min_distance(ligand_atoms: &[&Atom], protein_atoms: &[&Atom]) -> f64
 }
 
 /// Calculate the Euclidean distance between two atoms.
+/// Whether an atom is a hydrogen (or deuterium). The checks leave hydrogens
+/// out, as PoseBusters does. Where the file gives no element, the atom name
+/// decides.
+pub(crate) fn is_hydrogen(atom: &Atom) -> bool {
+    if atom.element.trim().is_empty() {
+        atom.name
+            .trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ')
+            .starts_with(['H', 'D'])
+    } else {
+        is_hydrogen_element(&atom.element)
+    }
+}
+
 #[inline]
 fn calculate_distance(atom1: &Atom, atom2: &Atom) -> f64 {
     let dx = atom1.x - atom2.x;
