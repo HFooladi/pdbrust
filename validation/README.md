@@ -19,7 +19,7 @@ README, the documentation or a publication should come from a file under `result
 | lDDT | OpenStructure | `run_lddt.py` | available |
 | DockQ | DockQ v2 | `run_dockq.py` | available |
 | Ligand pose checks | PoseBusters | `run_posebusters.py` | available |
-| Protein-ligand interactions | PLIP | `run_plip.py` | available (baseline; the module is to be rewritten) |
+| Protein-ligand interactions | PLIP | `run_plip.py` | available |
 
 ## Running the parser comparison
 
@@ -98,7 +98,7 @@ with the system `pip`):
 
 ```bash
 uv pip install --python validation/.venv/bin/python --no-deps --no-build-isolation plip==2.4.0
-python validation/run_plip.py --label <label> --jobs 32    # about 10 minutes
+python validation/run_plip.py --label <label> --jobs 48    # about 15 minutes
 ```
 
 ## Layout

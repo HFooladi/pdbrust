@@ -1,7 +1,7 @@
 {
   "component": "plip",
-  "label": "main-cfa8757",
-  "pdbrust_git": "v0.7.1-26-gcfa8757-dirty",
+  "label": "feature-interactions-rewrite",
+  "pdbrust_git": "79f2312",
   "plip": "2.4.0",
   "openbabel": "3.1.1.23",
   "python": "3.11.14",
