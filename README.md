@@ -114,7 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `rcsb` | Search and download structures from RCSB PDB |
 | `rcsb-async` | Async/concurrent bulk downloads with rate limiting |
 | `gzip` | Parse gzip-compressed files (.ent.gz, .pdb.gz, .cif.gz) |
-| `parallel` | Parallel processing with Rayon |
+| `parallel` | Read many files on several threads (`pdbrust::parallel`, Rayon) |
 
 ## Examples
 

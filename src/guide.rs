@@ -57,7 +57,7 @@
 //! | `summary` | Unified summaries (requires `descriptors` + `quality`) |
 //! | `rcsb` | RCSB PDB search and download |
 //! | `rcsb-async` | Async/concurrent bulk downloads with rate limiting |
-//! | `parallel` | Parallel processing with Rayon |
+//! | `parallel` | Read many files on several threads (`pdbrust::parallel`) |
 //! | `geometry` | RMSD, LDDT (superposition-free), structure alignment (Kabsch) |
 //! | `dssp` | DSSP-like secondary structure assignment |
 //! | `dockq` | DockQ v2 interface quality for protein-protein complexes |
