@@ -226,3 +226,31 @@ of the original file in all 1,902 PDB files.
 - CRYST1 records that do not follow the columns (simulation output); read as six numbers separated by white
   space, covered by a unit test only.
 - ORIGX and SCALE records are neither read nor written.
+
+## Ligand pose checks vs PoseBusters 0.6.5 (`run_posebusters.py`, PDB-format files of `parser_v1`)
+
+1,802 ligand types in 1,089 single-model entries of at most 20,000 atoms, up to two ligand types per entry. Both
+tools read the primary conformer as written by pdbrust. Only the checks pdbrust implements are compared
+(distance to protein, volume overlap with protein, distance to cofactors).
+
+### Open — to be fixed
+
+Baseline `results/main-d85af88`: the verdict is the same as PoseBusters' for 79.8% of ligand types on distance
+to protein, 86.6% on volume overlap and 93.5% on distance to cofactors. The volume overlap value is within one
+percentage point for 24.3%.
+
+- pdbrust passes, PoseBusters fails (300 on distance to protein): mostly metal ions (ZN, CA, MG, NA, CU, MN, FE)
+  and haem. pdbrust's van der Waals radii for metals are smaller than RDKit's.
+- pdbrust fails, PoseBusters passes (64): entries with hydrogen atoms. pdbrust counts hydrogens; PoseBusters
+  leaves them out.
+- Time: pdbrust took 5,402 s in total against 398 s for the PoseBusters checks, and 1,502 s for the 39 NAG
+  groups of 1Q5B. The volume grid spans every copy of the ligand type at once.
+
+### Not compared
+
+- Docking output. The entries are deposited structures; the ligand types that fail are mostly ions, covalently
+  attached groups and modified residues.
+- PoseBusters' checks of the ligand's own chemistry (bond lengths, angles, ring flatness, energy), which pdbrust
+  does not implement.
+- Distance to waters.
+- 6 ligand types that RDKit could not read from the PDB text (3DWD, 3OW8, 4CPA, 4E74).

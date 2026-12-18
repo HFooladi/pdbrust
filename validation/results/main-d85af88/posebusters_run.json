@@ -1,0 +1,14 @@
+{
+  "component": "posebusters",
+  "label": "main-d85af88",
+  "pdbrust": "0.7.1",
+  "pdbrust_git": "v0.7.1-20-gd85af88-dirty",
+  "posebusters": "0.6.5",
+  "rdkit": "2026.09.3",
+  "python": "3.11.14",
+  "manifest": "parser_v1.tsv",
+  "ligand_types": 1808,
+  "ligands_per_entry": 2,
+  "max_atoms": 20000,
+  "date": "2026-12-18"
+}

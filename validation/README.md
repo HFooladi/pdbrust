@@ -17,7 +17,7 @@ README, the documentation or a publication should come from a file under `result
 | Secondary structure (DSSP) | mkdssp | `run_dssp.py` | available |
 | lDDT | OpenStructure | `run_lddt.py` | available |
 | DockQ | DockQ v2 | `run_dockq.py` | available |
-| Ligand pose checks | PoseBusters | — | planned |
+| Ligand pose checks | PoseBusters | `run_posebusters.py` | available |
 | Interactions | PLIP | — | planned |
 
 ## Running the parser comparison
