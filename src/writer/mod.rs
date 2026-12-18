@@ -30,6 +30,20 @@ pub fn write_pdb_file<P: AsRef<Path>>(structure: &PdbStructure, path: P) -> Resu
 /// longer than 4, element symbols longer than 2, or numbers beyond the
 /// hybrid-36 range) return [`PdbError::InvalidRecord`] before anything is
 /// written; use mmCIF for such structures.
+///
+/// # Records written
+///
+/// HEADER, TITLE, REMARK, SEQRES, SSBOND, MODEL/ENDMDL, ATOM, HETATM, TER,
+/// CONECT and END. Other records of a file that was read (CRYST1, HELIX,
+/// SHEET, ANISOU and the rest) are not kept by the parser and so are not
+/// written.
+///
+/// A TER record is written after the polymer of each chain: after the last
+/// residue with ATOM records in a run of atoms with the same chain ID, or
+/// after a terminal cap (such as NH2) bonded to it. The positions are worked
+/// out from the atoms, not remembered from the file that was read. Molecules
+/// that share a chain ID, as in some simulation output, get one TER record
+/// between them only where the chain ID changes.
 pub fn write_pdb<W: Write>(structure: &PdbStructure, mut writer: W) -> Result<(), PdbError> {
     check_pdb_representable(structure)?;
     write_pdb_records(structure, &mut writer)?;
@@ -174,18 +188,13 @@ fn write_pdb_records<W: Write>(structure: &PdbStructure, writer: &mut W) -> Resu
         for model in &structure.models {
             writeln!(writer, "MODEL     {:4}", model.serial)?;
 
-            // Write atoms for this model
-            for atom in &model.atoms {
-                write_atom_record(writer, atom)?;
-            }
+            write_coordinate_records(writer, &model.atoms)?;
 
             writeln!(writer, "ENDMDL")?;
         }
     } else {
         // Write atoms directly if no models
-        for atom in &structure.atoms {
-            write_atom_record(writer, atom)?;
-        }
+        write_coordinate_records(writer, &structure.atoms)?;
     }
 
     // Write CONECT records
@@ -206,6 +215,134 @@ fn write_pdb_records<W: Write>(structure: &PdbStructure, writer: &mut W) -> Resu
     // Write END record
     writeln!(writer, "END")?;
 
+    Ok(())
+}
+
+/// Writes the ATOM and HETATM records of one model, with a TER record after
+/// the end of each polymer chain.
+fn write_coordinate_records<W: Write>(
+    writer: &mut W,
+    atoms: &[crate::records::Atom],
+) -> Result<(), PdbError> {
+    let mut chain_ends = chain_end_indices(atoms).into_iter().peekable();
+    for (index, atom) in atoms.iter().enumerate() {
+        write_atom_record(writer, atom)?;
+        if chain_ends.next_if_eq(&index).is_some() {
+            write_ter_record(writer, atom, atoms.get(index + 1))?;
+        }
+    }
+    Ok(())
+}
+
+/// Largest distance, in Angstroms, at which two non-hydrogen atoms of
+/// neighbouring residues are taken to be bonded.
+const TERMINAL_BOND_DISTANCE: f64 = 1.9;
+
+/// Indices of the atoms that are followed by a TER record.
+///
+/// A chain is a run of consecutive atoms with the same chain ID. Its polymer
+/// ends with the last residue that has ATOM records. HETATM residues that
+/// follow directly and are bonded to it (a terminal cap such as NH2) are part
+/// of the polymer too. A run with only HETATM records (ions, ligands, water)
+/// gets no TER record.
+fn chain_end_indices(atoms: &[crate::records::Atom]) -> Vec<usize> {
+    use crate::records::Atom;
+
+    let same_residue = |a: &Atom, b: &Atom| {
+        a.residue_seq == b.residue_seq
+            && a.ins_code == b.ins_code
+            && a.residue_name == b.residue_name
+    };
+    let is_hydrogen = |a: &Atom| {
+        let element = a.element.trim();
+        if element.is_empty() {
+            a.name.trim_start().starts_with(['H', 'D'])
+        } else {
+            element.eq_ignore_ascii_case("H") || element.eq_ignore_ascii_case("D")
+        }
+    };
+    let bonded = |first: &[Atom], second: &[Atom]| {
+        first.iter().filter(|a| !is_hydrogen(a)).any(|a| {
+            second.iter().filter(|b| !is_hydrogen(b)).any(|b| {
+                let (dx, dy, dz) = (a.x - b.x, a.y - b.y, a.z - b.z);
+                dx * dx + dy * dy + dz * dz <= TERMINAL_BOND_DISTANCE * TERMINAL_BOND_DISTANCE
+            })
+        })
+    };
+
+    let mut ends = Vec::new();
+    let mut start = 0;
+    while start < atoms.len() {
+        let mut stop = start + 1;
+        while stop < atoms.len() && atoms[stop].chain_id == atoms[start].chain_id {
+            stop += 1;
+        }
+
+        if let Some(last_atom) = (start..stop).rev().find(|&i| !atoms[i].is_hetatm) {
+            // The last residue with ATOM records: [first, last]
+            let mut first = last_atom;
+            while first > start && same_residue(&atoms[first - 1], &atoms[last_atom]) {
+                first -= 1;
+            }
+            let mut last = last_atom;
+            while last + 1 < stop && same_residue(&atoms[last + 1], &atoms[last_atom]) {
+                last += 1;
+            }
+            // Bonded HETATM residues that follow directly
+            while last + 1 < stop {
+                let next_first = last + 1;
+                let mut next_last = next_first;
+                while next_last + 1 < stop
+                    && same_residue(&atoms[next_last + 1], &atoms[next_first])
+                {
+                    next_last += 1;
+                }
+                let name = atoms[next_first].residue_name.trim();
+                if name == "HOH"
+                    || name == "DOD"
+                    || !bonded(&atoms[first..=last], &atoms[next_first..=next_last])
+                {
+                    break;
+                }
+                first = next_first;
+                last = next_last;
+            }
+            ends.push(last);
+        }
+        start = stop;
+    }
+    ends
+}
+
+/// Writes the TER record that follows `last`.
+///
+/// It takes the serial number after `last`, as in wwPDB files, unless the
+/// next atom already has that number; then the serial field is left blank.
+fn write_ter_record<W: Write>(
+    writer: &mut W,
+    last: &crate::records::Atom,
+    next: Option<&crate::records::Atom>,
+) -> Result<(), PdbError> {
+    let serial = last
+        .serial
+        .checked_add(1)
+        .filter(|serial| next.is_none_or(|atom| atom.serial != *serial))
+        .and_then(|serial| crate::utils::encode_hybrid36(serial, 5))
+        .unwrap_or_else(|| " ".repeat(5));
+    let chain_id = if last.chain_id.is_empty() {
+        " "
+    } else {
+        last.chain_id.as_str()
+    };
+    writeln!(
+        writer,
+        "TER   {}      {:>3} {}{}{}",
+        serial,
+        last.residue_name,
+        chain_id,
+        pdb_number("residue number", last.residue_seq, 4)?,
+        last.ins_code.unwrap_or(' ')
+    )?;
     Ok(())
 }
 

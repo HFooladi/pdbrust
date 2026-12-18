@@ -1,0 +1,10 @@
+{
+  "component": "writer",
+  "label": "fix-writer-ter",
+  "pdbrust": "0.7.1",
+  "pdbrust_git": "v0.7.1-18-gc05b695-dirty",
+  "python": "3.11.14",
+  "manifest": "parser_v1.tsv",
+  "entries": 1909,
+  "date": "2026-12-18"
+}
