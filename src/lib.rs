@@ -292,8 +292,8 @@ pub use descriptors::{ConfidenceCategory, ResiduePlddt};
 // Re-export protein-ligand interaction types
 #[cfg(feature = "descriptors")]
 pub use descriptors::{
-    BindingSite, ContactResidue, HydrophobicContact, LigandInteractionProfile, ProteinLigandHBond,
-    SaltBridge,
+    BindingSite, ContactResidue, HydrophobicContact, LigandInteractionProfile, PiCation,
+    PiStacking, PiStackingKind, ProteinLigandHBond, SaltBridge,
 };
 
 // Re-export dihedral types (requires dssp + descriptors)

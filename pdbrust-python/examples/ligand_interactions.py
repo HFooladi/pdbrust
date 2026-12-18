@@ -5,7 +5,7 @@ Protein-ligand interaction analysis example for PDBRust Python bindings.
 This example demonstrates:
 - Binding site identification
 - Ligand interaction profiling
-- Detection of H-bonds, salt bridges, and hydrophobic contacts
+- Detection of H-bonds, salt bridges, hydrophobic contacts, pi-stacking and cation-pi
 - Analyzing all ligands in a structure
 """
 
@@ -139,7 +139,7 @@ def main():
             print(f"{protein_info:<20} {hb.ligand_atom:<12} {hb.distance:<10.2f} {donor}")
     else:
         print("No hydrogen bonds detected")
-        print("  (H-bonds require donor-acceptor distance <= 3.5 A)")
+        print("  (H-bonds: donor-acceptor distance <= 4.1 A, angle at the hydrogen > 100 degrees)")
 
     # --- Salt Bridge Details ---
     print("\n4. SALT BRIDGE INTERACTIONS")
@@ -151,13 +151,13 @@ def main():
         print("-" * 50)
 
         for sb in profile.salt_bridges:
-            protein_info = f"{sb.protein_resname}{sb.protein_resid}:{sb.protein_atom}"
+            protein_info = f"{sb.protein_resname}{sb.protein_resid}:{','.join(sb.protein_atoms)}"
             charge = "Protein +" if sb.protein_positive else "Protein -"
-            print(f"{protein_info:<20} {sb.ligand_atom:<12} {sb.distance:<10.2f} {charge}")
+            print(f"{protein_info:<20} {','.join(sb.ligand_atoms):<12} {sb.distance:<10.2f} {charge}")
     else:
         print("No salt bridges detected")
-        print("  (Salt bridges: charged atoms within 4.0 A)")
-        print("  (Charged residues: LYS-NZ, ARG-NH, ASP-OD, GLU-OE)")
+        print("  (Salt bridges: centres of opposite charged groups within 5.5 A)")
+        print("  (Charged residues: LYS, ARG, HIS positive; ASP, GLU negative)")
 
     # --- Hydrophobic Contact Details ---
     print("\n5. HYDROPHOBIC CONTACTS")
@@ -176,7 +176,7 @@ def main():
             print(f"... ({len(profile.hydrophobic_contacts) - 10} more)")
     else:
         print("No hydrophobic contacts detected")
-        print("  (Hydrophobic contacts: non-polar atoms within 4.0 A)")
+        print("  (Hydrophobic contacts: carbons bonded only to carbon, within 4.0 A)")
 
     # --- All Ligand Interactions ---
     print("\n6. ANALYZING ALL LIGANDS")
@@ -198,22 +198,29 @@ def main():
     print("-" * 40)
 
     print("""
-Distance Thresholds for Interaction Detection:
+Criteria for Interaction Detection (those of PLIP):
 
   Hydrogen Bonds:
-    - Distance: <= 3.5 Angstroms (heavy atom distance)
-    - Donor atoms: N, O (with attached H)
-    - Acceptor atoms: N, O
+    - Donor-acceptor distance <= 4.1 Angstroms
+    - Angle donor-hydrogen-acceptor > 100 degrees (hydrogens are placed
+      from the heavy atoms; those in the file are not used)
+    - One bond per donor atom
 
   Salt Bridges:
-    - Distance: <= 4.0 Angstroms
-    - Protein positive: LYS (NZ), ARG (NH1, NH2), HIS (ND, NE)
-    - Protein negative: ASP (OD1, OD2), GLU (OE1, OE2)
+    - Centres of two groups of opposite charge <= 5.5 Angstroms apart
+    - Protein positive: LYS, ARG, HIS; negative: ASP, GLU
+    - Ligand: amines, guanidinium; carboxylate, phosphate, sulfate
 
   Hydrophobic Contacts:
-    - Distance: <= 4.0 Angstroms
-    - Hydrophobic residues: ALA, VAL, LEU, ILE, MET, PHE, TRP, PRO
-    - Carbon atoms in non-polar environment
+    - Distance <= 4.0 Angstroms
+    - Carbon atoms bonded only to carbon (and hydrogen)
+
+  Pi-Stacking:
+    - Ring centres <= 5.5 Angstroms, planes parallel or perpendicular
+      within 30 degrees, offset <= 2.0 Angstroms
+
+  Cation-Pi:
+    - Charge centre <= 6.0 Angstroms from the ring centre, offset <= 2.0
 """)
 
     # --- Practical Usage ---

@@ -176,8 +176,8 @@ all 533. Ten of the profile differences were not about alternate locations: resi
 
 ### Not compared
 
-- Per-atom B-factor statistics, the all-atom distance matrix and the interaction descriptors still see every
-  alternate location. The first two are per-atom by design; interactions are due to be rewritten.
+- Per-atom B-factor statistics and the all-atom distance matrix still see every alternate location, by design.
+  (Protein-ligand interactions use the primary conformer since the rewrite.)
 - Ligand checks were run for at most two ligand types per entry, because the check takes 8 to 13 s on entries of
   2,000 to 4,000 atoms.
 - Multi-model entries and mmCIF files.
@@ -284,28 +284,69 @@ within one percentage point for 98.6%; 36 s in total.
 
 ## Protein-ligand interactions vs PLIP 2.4.0 (`run_plip.py`, single-model PDB-format files of `parser_v1`)
 
-Baseline `results/main-cfa8757/plip_summary.md`: 684 ligands (one residue, at least 6 non-hydrogen atoms, residue
-name occurring once in the entry) in 479 entries. PLIP is the reference.
+PLIP is the reference; a ligand is one residue with at least 6 non-hydrogen atoms; interactions with the 20
+standard amino acids are counted. PLIP reports atoms by its own numbering (hydrogens dropped, serial numbers made
+consecutive), so the file is written in that numbering first (`plip_input.py`).
 
-An earlier baseline (`main-b87fc63`, removed) turned PLIP's atom numbers into atom names wrongly: PLIP renumbers the
-atoms of a file (hydrogens dropped, serial numbers made consecutive), so its numbers are not the file's serial
-numbers when those have gaps. Its atom-pair row (recall 43.1%, precision 23.5%) was too low; the residue rows were
-not affected by this. The file is now written in PLIP's numbering first (`plip_input.py`).
+### Fixed — the module was rewritten
 
-### Open — to be fixed
+Before (`results/main-cbe204c/plip_summary.md`) and after (`results/feature-interactions-rewrite/plip_summary.md`),
+on the 684 ligands whose residue name occurs once in their entry (the old code could only be asked by name),
+as recall / precision:
 
-**pdbrust reports far more interactions than PLIP, and atom pairs agree poorly.** Of pdbrust's hydrogen-bonded
-protein residues 59.9% are PLIP's (recall 82.7%); of its hydrogen-bond atom pairs 36.5% (recall 67.6%); of its
-salt-bridge residues 37.2% (recall 93.2%); of its hydrophobic-contact residues 44.8% (recall 99.1%). The two tools
-report the same hydrogen-bonded residues for 24.7% of ligands. Causes seen so far: pdbrust uses distance only (no
-donor-hydrogen-acceptor angle), assigns donors, acceptors and charges from atom names, and does not reduce
-hydrophobic contacts to one per atom as PLIP does. The module is to be rewritten.
+| Interaction | Before | After |
+|---|---|---|
+| Hydrogen bonds, protein residues | 82.8% / 59.9% | 92.2% / 80.5% |
+| Hydrogen bonds, atom pairs | 67.7% / 36.5% | 83.4% / 69.8% |
+| Salt bridges, protein residues | 93.2% / 37.2% | 92.2% / 90.6% |
+| Hydrophobic contacts, protein residues | 99.2% / 44.8% | 97.5% / 99.1% |
+| Hydrophobic contacts, atom pairs | 99.0% / 18.6% | 96.9% / 98.3% |
+| Pi-stacking, protein residues | not reported | 92.0% / 92.9% |
+| Cation-pi, protein residues | not reported | 73.8% / 77.5% |
 
-**Interaction types pdbrust does not have.** In the same ligands PLIP reports 1,046 water bridges, 255 metal
-contacts, 157 pi stackings, 50 pi-cation contacts and 8 halogen bonds.
+The old code used distances only, took donors, acceptors and charges from atom names, and did not reduce
+hydrophobic contacts; it reported 9,076 hydrophobic atom pairs where PLIP reports 1,701. Recall fell slightly for
+salt bridges (93.2% to 92.2%) and hydrophobic contacts (99.2% to 97.5%): the old code found nearly everything
+because it reported nearly everything. On all 3,858 ligands (every copy, 888 entries) the rewrite has: hydrogen
+bonds 93.1% / 78.9% (residues) and 85.2% / 68.9% (atom pairs), salt bridges 89.7% / 93.7%, hydrophobic contacts
+98.2% / 99.6% and 97.6% / 99.2%, pi-stacking 87.7% / 96.0%, cation-pi 82.2% / 77.3%.
 
-### Note for the rewrite
+### Accepted — pdbrust and PLIP differ by design
 
-PLIP reports two salt bridges between indinavir and the catalytic aspartates of HIV-1 protease (1HSG, Asp 25 of
-both chains, protonated ring nitrogen); pdbrust reports eight salt-bridge atom pairs there, including ones to
-hydroxyl oxygens. A test that expects no salt bridge at all for 1HSG would disagree with PLIP.
+The remaining differences are mostly hydrogen bonds: of 14,528 atom pairs of pdbrust and 11,748 of PLIP, 10,012
+are shared. Causes, counted on the same ligands in a one-off analysis (the counts below are not written by
+`run_plip.py`):
+
+- **Hydrogens that can rotate** (hydroxyl groups, amines). PLIP lets Open Babel place the hydrogen, in a position
+  that does not depend on the surroundings, and then applies the angle criterion; pdbrust assumes the hydrogen
+  turns to the acceptor. About 1,270 hydrogen bonds from Ser, Thr and Tyr hydroxyls and Lys amines and about
+  1,240 from ligand oxygens are pdbrust's only. They are possible hydrogen bonds; a file without hydrogens cannot
+  say more.
+- **One bond per donor, chosen differently.** Both tools give a donor atom one hydrogen bond. In about 900 cases
+  each they pick different acceptors for the same donor, which follows from the point above.
+- **Trp NE1, Arg NE and His NE2 as donors.** On files without hydrogens PLIP 2.4.0 (Open Babel 3.1.1) types Trp NE1
+  and Arg NE as acceptors and never as donors (0 of 1,337 and 10 of 2,944 occurrences in binding sites), and His
+  NE2 as a donor in 6 of 1,848. All three carry a hydrogen (His NE2 in one of its tautomers). pdbrust types Trp NE1
+  and Arg NE as donors only and both histidine nitrogens as donor and acceptor; about 450 of its hydrogen bonds
+  that PLIP lacks come from these atoms.
+- **Acid oxygens.** Open Babel adds a hydrogen to one oxygen of a phosphate, sulfate or carboxylate, so PLIP has
+  them donate; pdbrust takes these groups as deprotonated, as acceptors only. Part of the about 430 hydrogen bonds
+  from ligand oxygens that are PLIP's only.
+- **Charged groups.** PLIP takes any carbon with two oxygens and one carbon as a carboxylate, which includes
+  esters and the anomeric carbon of sugars; pdbrust requires both oxygens to be terminal. PLIP takes only tertiary
+  and quaternary amines as positive; pdbrust also primary and secondary aliphatic amines. Where one tool has a
+  salt bridge the other can have a hydrogen bond to the same residue (about 280 and 80 hydrogen bonds).
+- **Ligands typed from geometry.** pdbrust reads hybridisation and aromaticity from bond lengths and angles, PLIP
+  from Open Babel's perception; a distorted ring can be aromatic for one and not for the other. This is most of
+  the difference in pi-stacking and cation-pi.
+- **Partners.** pdbrust reports interactions with every polymer residue, nucleic acids and modified residues
+  included; PLIP with the protein. Only the 20 standard amino acids are compared.
+
+PLIP's own result varies slightly between runs on the same input: two runs on these files gave 11,750 and
+11,748 hydrogen-bond atom pairs.
+
+### Not covered
+
+In the 3,858 ligands PLIP reports 4,195 water bridges, 1,457 metal contacts and 36 halogen bonds; pdbrust has no
+such types. Four PLIP sites are residues in ATOM records (nucleotides, UNK, SEC), which pdbrust does not treat as
+ligands.

@@ -639,40 +639,47 @@
 //!
 //! ## Protein-Ligand Interactions (feature: `descriptors`)
 //!
-//! Analyze interactions between proteins and bound ligands.
+//! Hydrogen bonds, salt bridges, hydrophobic contacts, pi-stacking and
+//! cation-pi interactions between a ligand and the residues around it. The
+//! criteria, how atoms are typed and what is not covered are described in
+//! [`descriptors::interactions`](crate::descriptors::interactions); the
+//! results are compared with PLIP in `validation/`.
 //!
 //! ```ignore
-//! // Find binding site residues around a ligand
-//! let site = structure.binding_site("ATP", 5.0);  // 5 Å cutoff
-//! for res in &site.residues {
-//!     println!("{}{} ({}) - distance: {:.2} Å",
-//!         res.chain_id, res.residue_seq, res.residue_name, res.distance);
+//! // Residues within 5 Å of the first ligand named ATP
+//! if let Some(site) = structure.binding_site("ATP", 5.0) {
+//!     for res in site.residues_by_distance() {
+//!         println!("{}{} {}: {:.2} Å",
+//!             res.chain_id, res.residue_seq, res.residue_name, res.min_distance);
+//!     }
 //! }
 //!
-//! // Detailed interaction profile
-//! let interactions = structure.ligand_interactions("ATP", 4.0);
-//!
-//! // Hydrogen bonds
-//! for hb in &interactions.hbonds {
-//!     println!("H-bond: {}{} {} - {} ({:.2} Å)",
-//!         hb.residue_chain, hb.residue_seq, hb.residue_name,
-//!         hb.ligand_atom, hb.distance);
+//! // Interactions of the first ligand named ATP
+//! if let Some(profile) = structure.ligand_interactions("ATP") {
+//!     for hb in &profile.hydrogen_bonds {
+//!         println!("H-bond: {}{} {} - {} ({:.2} Å, {:.0}°)",
+//!             hb.protein_resname, hb.protein_resid, hb.protein_atom,
+//!             hb.ligand_atom, hb.distance, hb.angle);
+//!     }
+//!     for sb in &profile.salt_bridges {
+//!         println!("Salt bridge: {}{} {:?} - {:?} ({:.2} Å)",
+//!             sb.protein_resname, sb.protein_resid, sb.protein_atoms,
+//!             sb.ligand_atoms, sb.distance);
+//!     }
+//!     for hc in &profile.hydrophobic_contacts {
+//!         println!("Hydrophobic: {}{} {} - {} ({:.2} Å)",
+//!             hc.protein_resname, hc.protein_resid, hc.protein_atom,
+//!             hc.ligand_atom, hc.distance);
+//!     }
+//!     println!("{} pi-stackings, {} cation-pi",
+//!         profile.pi_stackings.len(), profile.pi_cations.len());
 //! }
 //!
-//! // Salt bridges
-//! for sb in &interactions.salt_bridges {
-//!     println!("Salt bridge: {}{} - {} ({:.2} Å)",
-//!         sb.residue_chain, sb.residue_seq, sb.ligand_atom, sb.distance);
-//! }
+//! // One copy of a ligand, by chain and residue number
+//! let second = structure.ligand_interactions_at("B", 501, None);
 //!
-//! // Hydrophobic contacts
-//! for hc in &interactions.hydrophobic_contacts {
-//!     println!("Hydrophobic: {}{} - {} ({:.2} Å)",
-//!         hc.residue_chain, hc.residue_seq, hc.ligand_atom, hc.distance);
-//! }
-//!
-//! // Analyze all ligands at once
-//! let all_interactions = structure.all_ligand_interactions(4.0);
+//! // Every ligand residue of the structure, one profile each
+//! let all = structure.all_ligand_interactions();
 //! ```
 //!
 //! ## Gzip Support (feature: `gzip`)

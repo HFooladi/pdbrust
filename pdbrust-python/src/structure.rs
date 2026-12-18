@@ -1362,15 +1362,19 @@ impl PyPdbStructure {
             .map(crate::descriptors::PyBindingSite::from)
     }
 
-    /// Analyze interactions between protein and a specific ligand.
+    /// Interactions of a ligand with the polymer around it.
     ///
-    /// Detects H-bonds, salt bridges, and hydrophobic contacts.
+    /// Finds hydrogen bonds, salt bridges, hydrophobic contacts, pi-stackings
+    /// and cation-pi interactions from the coordinates (criteria of PLIP).
+    /// Atoms of the ligand are typed from elements and geometry; hydrogens
+    /// are placed from the heavy atoms.
     ///
     /// Args:
-    ///     ligand_name: 3-letter code of the ligand
+    ///     ligand_name: residue name of the ligand; its first copy in the
+    ///         file is analysed (see ligand_interactions_at for the others)
     ///
     /// Returns:
-    ///     LigandInteractionProfile with all interactions, or None if not found
+    ///     LigandInteractionProfile, or None if there is no such ligand
     ///
     /// Example:
     ///     >>> profile = structure.ligand_interactions("ATP")
@@ -1387,10 +1391,37 @@ impl PyPdbStructure {
             .map(crate::descriptors::PyLigandInteractionProfile::from)
     }
 
-    /// Get interaction profiles for all ligands in the structure.
+    /// Interactions of the ligand at a given position.
+    ///
+    /// Args:
+    ///     chain_id: chain of the ligand residue
+    ///     residue_seq: residue number of the ligand
+    ///     ins_code: insertion code, if the residue has one
     ///
     /// Returns:
-    ///     List of LigandInteractionProfile for each ligand
+    ///     LigandInteractionProfile, or None if no ligand is there
+    ///
+    /// Example:
+    ///     >>> profile = structure.ligand_interactions_at("B", 902)
+    #[cfg(feature = "descriptors")]
+    #[pyo3(signature = (chain_id, residue_seq, ins_code=None))]
+    fn ligand_interactions_at(
+        &self,
+        chain_id: &str,
+        residue_seq: i32,
+        ins_code: Option<char>,
+    ) -> Option<crate::descriptors::PyLigandInteractionProfile> {
+        self.inner
+            .ligand_interactions_at(chain_id, residue_seq, ins_code)
+            .map(crate::descriptors::PyLigandInteractionProfile::from)
+    }
+
+    /// Interaction profiles of every ligand in the structure.
+    ///
+    /// Returns:
+    ///     One LigandInteractionProfile per ligand residue (each copy of a
+    ///     ligand separately) that has a polymer residue within 6 A, in file
+    ///     order
     ///
     /// Example:
     ///     >>> for profile in structure.all_ligand_interactions():

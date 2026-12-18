@@ -63,7 +63,7 @@ mod dihedrals;
 mod hbonds;
 
 mod alphafold;
-mod interactions;
+pub mod interactions;
 
 // Re-export public constants and types
 pub use composition::HYDROPHOBIC_RESIDUES;
@@ -82,8 +82,8 @@ pub use alphafold::{ConfidenceCategory, ResiduePlddt};
 
 // Re-export protein-ligand interaction types
 pub use interactions::{
-    BindingSite, ContactResidue, HydrophobicContact, LigandInteractionProfile, ProteinLigandHBond,
-    SaltBridge,
+    BindingSite, ContactResidue, HydrophobicContact, LigandInteractionProfile, PiCation,
+    PiStacking, PiStackingKind, ProteinLigandHBond, SaltBridge,
 };
 
 use std::collections::HashMap;
