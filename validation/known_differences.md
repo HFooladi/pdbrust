@@ -7,7 +7,9 @@ Each entry says what differs, how often, and whether it is accepted or to be fix
 
 ### Open — to be fixed
 
-None.
+**Resolution of entries refined against two data sets.** For joint X-ray and neutron refinements `_refine` has two
+rows; pdbrust reports the first, gemmi the smaller value (4LNC 2.19 vs 1.84 Å, 6U58 1.90 vs 1.89 Å, 9YJM 2.4 vs
+2.2 Å: 3 of 2,000 mmCIF entries, seen in a one-off check; resolution is not yet part of `run_parser.py`).
 
 ### Fixed
 
@@ -26,6 +28,13 @@ SEQRES records.
 **mmCIF files never populated `models`** (baseline `0.7.1-main-c0c2576`: model count differed from gemmi for all
 283 multi-model mmCIF files). Fixed in `results/fix-mmcif-models`: 0 files differ. A single-model file still
 leaves `models` empty in both formats, which `num_models()` reports as 1.
+
+**The mmCIF reader worked line by line** (`results/main-b87fc63/cif_summary.md`). Loop rows were split at spaces and
+only double quotes were understood, so in 2,000 mmCIF files 157,157 of 1,460,838 columns (10.8%) differed from
+gemmi's reading of the same file, in every file. The affected tables were mostly ones pdbrust does not use, but
+`refine` was misread in 109 files and `struct_conn` in 147. With a reader that follows the CIF syntax
+(`results/fix-cif-tokenizer`) all 1,460,838 columns are identical in all 2,000 files. The atom-level comparison
+(`parser.csv`), the format-consistency check and the unit-cell check give the same results as before.
 
 ### Accepted
 

@@ -39,118 +39,132 @@ impl MmcifParser {
         self.parse_reader(reader)
     }
 
-    /// Parse mmCIF data from any source implementing BufRead
+    /// Reads the first data block of a CIF file.
+    ///
+    /// The file is read as the CIF syntax defines it: a stream of tags and
+    /// values separated by white space, in which a value may be a bare word,
+    /// a quoted string (`'...'` or `"..."`, closed by a quote that is followed
+    /// by white space) or a text field (lines between two lines starting with
+    /// `;`), and `#` starts a comment. Values of a loop may be spread over
+    /// lines in any way. Values are stored without their quotes; a text field
+    /// keeps its line breaks.
+    ///
+    /// Data blocks after the first, and save frames, are skipped.
     pub fn parse_reader<R: BufRead>(&mut self, reader: R) -> io::Result<()> {
-        let mut current_category: Option<String> = None;
-        let mut current_headers: Vec<String> = Vec::new();
-        let mut in_loop = false;
-        let mut loop_has_rows = false;
-        // A tag whose value follows on a later line.
-        let mut pending_item: Option<(String, String)> = None;
+        let mut state = ReadState::default();
         // A semicolon-delimited text field being collected.
-        let mut text_field: Option<(String, String, String)> = None;
+        let mut text_field: Option<String> = None;
 
         for line in reader.lines() {
             let line = line?;
-            let trimmed = line.trim();
+            let mut rest: &str = &line;
 
-            // Inside a text field, every line is value text until a line
-            // starting with ';'.
-            if text_field.is_some() {
-                if line.starts_with(';') {
-                    let (category, field, value) = text_field.take().unwrap();
-                    self.set_item(&category, &field, value);
-                } else if let Some((_, _, value)) = text_field.as_mut() {
-                    if !value.is_empty() {
-                        value.push(' ');
-                    }
-                    value.push_str(trimmed);
-                }
-                continue;
-            }
-
-            if trimmed.is_empty() || trimmed.starts_with('#') {
-                continue;
-            }
-
-            // The value of a tag seen on an earlier line.
-            if let Some((category, field)) = pending_item.take() {
-                if line.starts_with(';') {
-                    text_field = Some((category, field, trimmed[1..].trim().to_string()));
-                    continue;
-                }
-                if !trimmed.starts_with('_') && !is_reserved_word(trimmed) {
-                    self.set_item(&category, &field, first_value(trimmed).to_string());
-                    continue;
-                }
-                // Otherwise the tag had no value; fall through to this line.
-            }
-
-            if trimmed.starts_with("data_") {
-                // Start of a new data block
-                continue;
-            }
-
-            if trimmed.starts_with("loop_") {
-                in_loop = true;
-                loop_has_rows = false;
-                current_category = None;
-                current_headers.clear();
-                continue;
-            }
-
-            if trimmed.starts_with('_') {
-                let parts: Vec<&str> = trimmed.splitn(2, '.').collect();
-                if parts.len() != 2 {
-                    continue;
-                }
-
-                let category_name = parts[0][1..].to_string(); // Remove leading underscore
-                let mut rest = parts[1].splitn(2, char::is_whitespace);
-                let field_name = rest.next().unwrap_or("").to_string();
-                let value = rest.next().unwrap_or("").trim();
-
-                if in_loop && !loop_has_rows {
-                    // Still reading the column names of this loop.
-                    if current_category.is_none() {
-                        current_category = Some(category_name);
-                    }
-                    current_headers.push(field_name);
+            if let Some(text) = text_field.as_mut() {
+                if let Some(after) = line.strip_prefix(';') {
+                    // The line break before the closing ';' is not part of the text.
+                    let value = text_field.take().unwrap_or_default();
+                    self.accept(&mut state, Token::Value(value));
+                    rest = after;
                 } else {
-                    // A tag after a loop's data rows ends the loop.
-                    in_loop = false;
-                    if value.is_empty() {
-                        pending_item = Some((category_name, field_name));
-                    } else {
-                        self.set_item(&category_name, &field_name, first_value(value).to_string());
-                    }
+                    text.push('\n');
+                    text.push_str(&line);
+                    continue;
                 }
+            } else if let Some(first_line) = line.strip_prefix(';') {
+                text_field = Some(first_line.to_string());
                 continue;
             }
 
-            if in_loop && !current_headers.is_empty() {
-                // Parse data rows
-                if let Some(category_name) = &current_category {
-                    loop_has_rows = true;
-                    let values = parse_values(trimmed);
-                    let category =
-                        self.categories
-                            .entry(category_name.clone())
-                            .or_insert(Category {
-                                headers: current_headers.clone(),
-                                rows: Vec::new(),
-                            });
-                    category.rows.push(values);
+            while let Some((token, remainder)) = next_token(rest) {
+                rest = remainder;
+                self.accept(&mut state, token);
+                if state.finished {
+                    return Ok(());
                 }
             }
         }
 
         // A text field left open at the end of the file.
-        if let Some((category, field, value)) = text_field.take() {
-            self.set_item(&category, &field, value);
+        if let Some(value) = text_field.take() {
+            self.accept(&mut state, Token::Value(value));
         }
-
+        self.finish_loop(&mut state);
         Ok(())
+    }
+
+    /// Takes the next token of the file.
+    fn accept(&mut self, state: &mut ReadState, token: Token) {
+        match token {
+            Token::Value(value) => {
+                if state.in_save_frame {
+                    return;
+                }
+                if let Some((category, field)) = state.pending_item.take() {
+                    self.set_item(&category, &field, value);
+                } else if state.in_loop && !state.loop_headers.is_empty() {
+                    state.loop_row.push(value);
+                    if state.loop_row.len() == state.loop_headers.len() {
+                        state.loop_rows.push(std::mem::take(&mut state.loop_row));
+                    }
+                }
+                // A value with nothing to belong to is dropped.
+            }
+            Token::Tag(category, field) => {
+                if state.in_save_frame {
+                    return;
+                }
+                state.pending_item = None; // the previous tag had no value
+                if state.in_loop && state.loop_rows.is_empty() && state.loop_row.is_empty() {
+                    // Still reading the column names of this loop.
+                    if state.loop_headers.is_empty() {
+                        state.loop_category = category;
+                    }
+                    state.loop_headers.push(field);
+                } else {
+                    // A tag after a loop's values ends the loop.
+                    self.finish_loop(state);
+                    state.pending_item = Some((category, field));
+                }
+            }
+            Token::Loop => {
+                self.finish_loop(state);
+                state.pending_item = None;
+                state.in_loop = !state.in_save_frame;
+            }
+            Token::Data => {
+                self.finish_loop(state);
+                state.pending_item = None;
+                if state.seen_data_block {
+                    state.finished = true; // only the first data block is read
+                }
+                state.seen_data_block = true;
+            }
+            Token::Save(opens) => {
+                self.finish_loop(state);
+                state.pending_item = None;
+                state.in_save_frame = opens;
+            }
+            Token::Other => {
+                self.finish_loop(state);
+                state.pending_item = None;
+            }
+        }
+    }
+
+    /// Stores the loop that was being read, if any.
+    fn finish_loop(&mut self, state: &mut ReadState) {
+        if !state.in_loop {
+            return;
+        }
+        state.in_loop = false;
+        state.loop_row.clear(); // an incomplete last row is dropped
+        let headers = std::mem::take(&mut state.loop_headers);
+        let rows = std::mem::take(&mut state.loop_rows);
+        let category = std::mem::take(&mut state.loop_category);
+        if headers.is_empty() || self.categories.contains_key(&category) {
+            return; // the first table of a category is kept
+        }
+        self.categories.insert(category, Category { headers, rows });
     }
 
     /// Stores one single-value item, collecting a category's items into one row.
@@ -182,29 +196,104 @@ impl MmcifParser {
     pub fn get_category(&self, name: &str) -> Option<&Category> {
         self.categories.get(name)
     }
-}
 
-/// Returns the first value of `text`, without its quotes.
-fn first_value(text: &str) -> &str {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(quote @ ('\'' | '"')) => {
-            let rest = &text[quote.len_utf8()..];
-            match rest.find(quote) {
-                Some(end) => &rest[..end],
-                None => rest,
-            }
-        }
-        _ => text.split_whitespace().next().unwrap_or(""),
+    /// Names of the categories that were read, in alphabetical order.
+    pub fn category_names(&self) -> Vec<&str> {
+        let mut names: Vec<&str> = self.categories.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        names
     }
 }
 
-/// True for the CIF reserved words that cannot be a value.
-fn is_reserved_word(text: &str) -> bool {
-    let lowercase = text.to_ascii_lowercase();
-    ["data_", "loop_", "save_", "global_", "stop_"]
-        .iter()
-        .any(|word| lowercase.starts_with(word))
+/// What the reader is in the middle of.
+#[derive(Default)]
+struct ReadState {
+    /// A tag whose value has not been read yet.
+    pending_item: Option<(String, String)>,
+    in_loop: bool,
+    loop_category: String,
+    loop_headers: Vec<String>,
+    loop_rows: Vec<Vec<String>>,
+    loop_row: Vec<String>,
+    in_save_frame: bool,
+    seen_data_block: bool,
+    finished: bool,
+}
+
+/// One token of a CIF file.
+enum Token {
+    /// `_category.field`, split at the first dot. A tag without a dot has an
+    /// empty category.
+    Tag(String, String),
+    /// A value, without quotes.
+    Value(String),
+    /// `loop_`
+    Loop,
+    /// `data_<name>`
+    Data,
+    /// `save_<name>` (true) opens a save frame, `save_` (false) closes it.
+    Save(bool),
+    /// `global_` or `stop_`
+    Other,
+}
+
+fn is_cif_space(c: char) -> bool {
+    c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+/// Takes the next token from the rest of a line, outside text fields.
+/// Returns the token and what follows it; `None` at the end of the line or at
+/// a comment.
+fn next_token(text: &str) -> Option<(Token, &str)> {
+    let text = text.trim_start_matches(is_cif_space);
+    let first = text.chars().next()?;
+    if first == '#' {
+        return None;
+    }
+
+    if first == '\'' || first == '"' {
+        // The closing quote is the first one followed by white space or the
+        // end of the line, so `'it's'` is the value `it's`.
+        let body = &text[1..];
+        let mut search = 0;
+        while let Some(found) = body[search..].find(first) {
+            let end = search + found;
+            let after = &body[end + 1..];
+            if after.chars().next().is_none_or(is_cif_space) {
+                return Some((Token::Value(body[..end].to_string()), after));
+            }
+            search = end + 1;
+        }
+        // No closing quote: the rest of the line is the value.
+        return Some((Token::Value(body.to_string()), ""));
+    }
+
+    let end = text.find(is_cif_space).unwrap_or(text.len());
+    let (word, rest) = text.split_at(end);
+    let token = if let Some(name) = word.strip_prefix('_') {
+        match name.split_once('.') {
+            Some((category, field)) => Token::Tag(category.to_string(), field.to_string()),
+            None => Token::Tag(String::new(), name.to_string()),
+        }
+    } else if has_prefix(word, "data_") {
+        Token::Data
+    } else if word.eq_ignore_ascii_case("loop_") {
+        Token::Loop
+    } else if has_prefix(word, "save_") {
+        Token::Save(word.len() > "save_".len())
+    } else if word.eq_ignore_ascii_case("global_") || word.eq_ignore_ascii_case("stop_") {
+        Token::Other
+    } else {
+        Token::Value(word.to_string())
+    };
+    Some((token, rest))
+}
+
+/// Whether `word` starts with `prefix`, ignoring ASCII case.
+fn has_prefix(word: &str, prefix: &str) -> bool {
+    word.len() >= prefix.len()
+        && word.is_char_boundary(prefix.len())
+        && word[..prefix.len()].eq_ignore_ascii_case(prefix)
 }
 
 impl Category {
@@ -229,38 +318,6 @@ impl Category {
                 .collect()
         })
     }
-}
-
-/// Parse a line of values, handling quoted strings and simple values
-fn parse_values(line: &str) -> Vec<String> {
-    let mut values = Vec::new();
-    let mut current_value = String::new();
-    let mut in_quotes = false;
-
-    for c in line.chars() {
-        match c {
-            '"' => {
-                in_quotes = !in_quotes;
-                if !in_quotes {
-                    values.push(current_value.clone());
-                    current_value.clear();
-                }
-            }
-            ' ' | '\t' if !in_quotes => {
-                if !current_value.is_empty() {
-                    values.push(current_value.clone());
-                    current_value.clear();
-                }
-            }
-            _ => current_value.push(c),
-        }
-    }
-
-    if !current_value.is_empty() {
-        values.push(current_value);
-    }
-
-    values
 }
 
 #[cfg(test)]
@@ -309,6 +366,110 @@ _entity.description
         assert_eq!(
             entity.get_column("type").unwrap(),
             vec!["polymer", "non-polymer"]
+        );
+    }
+    fn read(data: &str) -> MmcifParser {
+        let mut parser = MmcifParser::new();
+        parser.parse_reader(Cursor::new(data)).unwrap();
+        parser
+    }
+
+    fn item(parser: &MmcifParser, category: &str, field: &str) -> String {
+        parser.get_category(category).unwrap().get_row(0).unwrap()[field].to_string()
+    }
+
+    // The expected values below are what gemmi 0.7.5 reads from the same text.
+
+    #[test]
+    fn quoted_values() {
+        let parser = read(
+            "data_t\n_a.single 'P 21 21 21'\n_a.double \"a b\"\n_a.inner 'it's'\n\
+             _a.doubled 'it''s'\n_a.mixed \"O5'\"\n_a.empty ''\n_a.unknown ?\n_a.hash 'a # b'\n",
+        );
+        assert_eq!(item(&parser, "a", "single"), "P 21 21 21");
+        assert_eq!(item(&parser, "a", "double"), "a b");
+        assert_eq!(item(&parser, "a", "inner"), "it's");
+        assert_eq!(item(&parser, "a", "doubled"), "it''s");
+        assert_eq!(item(&parser, "a", "mixed"), "O5'");
+        assert_eq!(item(&parser, "a", "empty"), "");
+        assert_eq!(item(&parser, "a", "unknown"), "?");
+        assert_eq!(item(&parser, "a", "hash"), "a # b");
+    }
+
+    #[test]
+    fn text_fields_keep_their_lines() {
+        let parser = read("data_t\n_a.x\n;line1\n line2\n;\n_a.y\n;\nsecond\n;\n_a.z after\n");
+        assert_eq!(item(&parser, "a", "x"), "line1\n line2");
+        assert_eq!(item(&parser, "a", "y"), "\nsecond");
+        assert_eq!(item(&parser, "a", "z"), "after");
+    }
+
+    #[test]
+    fn comments_are_skipped() {
+        let parser = read("# header\ndata_t\n_a.x 1 # trailing\n#_a.y 2\n_a.z 3#4\n");
+        let category = parser.get_category("a").unwrap();
+        assert_eq!(category.headers, ["x", "z"]);
+        assert_eq!(item(&parser, "a", "x"), "1");
+        assert_eq!(item(&parser, "a", "z"), "3#4");
+    }
+
+    #[test]
+    fn loop_values_may_be_laid_out_in_any_way() {
+        let parser = read(
+            "data_t\nloop_ _b.k _b.v\n1 'x y' 2\n;multi\nline\n;\n3\n.\n4 \"q\" 5 'single quoted'\n_c.after 1\n",
+        );
+        let b = parser.get_category("b").unwrap();
+        assert_eq!(b.headers, ["k", "v"]);
+        assert_eq!(b.get_column("k").unwrap(), ["1", "2", "3", "4", "5"]);
+        assert_eq!(
+            b.get_column("v").unwrap(),
+            ["x y", "multi\nline", ".", "q", "single quoted"]
+        );
+        assert_eq!(item(&parser, "c", "after"), "1");
+    }
+
+    #[test]
+    fn a_text_field_may_be_followed_by_values_on_its_closing_line() {
+        let parser = read("data_t\nloop_\n_b.k\n_b.v\n_b.w\n1\n;text\n; last\n2 b c\n");
+        let b = parser.get_category("b").unwrap();
+        assert_eq!(b.rows, [["1", "text", "last"], ["2", "b", "c"]]);
+    }
+
+    #[test]
+    fn only_the_first_data_block_is_read_and_save_frames_are_skipped() {
+        let parser = read(
+            "data_one\n_a.x 1\nloop_\n_b.k\n1\n2\nsave_frame\n_a.x 9\nloop_\n_b.k\n9\nsave_\n_a.y 2\n\
+             data_two\n_a.x 3\nloop_\n_b.k\n3\n",
+        );
+        assert_eq!(item(&parser, "a", "x"), "1");
+        assert_eq!(item(&parser, "a", "y"), "2");
+        assert_eq!(
+            parser.get_category("b").unwrap().get_column("k").unwrap(),
+            ["1", "2"]
+        );
+        assert_eq!(parser.category_names(), ["a", "b"]);
+    }
+
+    #[test]
+    fn keywords_are_case_insensitive_and_odd_input_does_not_fail() {
+        // LOOP_ in capitals, Windows line ends, a tag without a value, a tag
+        // without a dot, an unclosed quote, an incomplete last row, an
+        // unclosed text field.
+        let parser = read(
+            "DATA_T\r\n_a.novalue\r\n_a.x 1\r\nLOOP_\r\n_b.k\r\n_b.v\r\n1 2\r\n3\r\n_plain 5\r\n\
+             _a.open 'no end\r\n_a.text\r\n;never closed\r\n",
+        );
+        assert_eq!(item(&parser, "a", "x"), "1");
+        assert_eq!(item(&parser, "a", "open"), "no end");
+        assert_eq!(item(&parser, "a", "text"), "never closed");
+        assert_eq!(item(&parser, "", "plain"), "5");
+        assert_eq!(parser.get_category("b").unwrap().rows, [["1", "2"]]);
+        assert!(
+            !parser
+                .get_category("a")
+                .unwrap()
+                .headers
+                .contains(&"novalue".to_string())
         );
     }
 }

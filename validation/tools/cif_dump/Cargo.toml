@@ -1,0 +1,14 @@
+[package]
+name = "cif_dump"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Used only by validation/run_cif.py: prints the tables pdbrust reads from an
+# mmCIF file, so that they can be compared with gemmi's.
+
+[dependencies]
+pdbrust = { path = "../../..", default-features = false }
+flate2 = "1"
+
+[workspace]
