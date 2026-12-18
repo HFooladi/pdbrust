@@ -39,7 +39,7 @@
 //! | `summary` | Unified summaries (requires descriptors + quality) | No |
 //! | `rcsb` | RCSB PDB search and download | No |
 //! | `rcsb-async` | Async/concurrent bulk downloads with rate limiting | No |
-//! | `parallel` | Parallel processing with Rayon | No |
+//! | `parallel` | Read many files on several threads (`pdbrust::parallel`) | No |
 //! | `geometry` | RMSD calculation and structure alignment (Kabsch) | No |
 //! | `dssp` | DSSP-like secondary structure assignment | No |
 //! | `dockq` | DockQ v2 interface quality for protein complexes | No |
@@ -324,6 +324,9 @@ pub mod ligand_quality;
 
 #[cfg(feature = "dockq")]
 pub mod dockq;
+
+#[cfg(feature = "parallel")]
+pub mod parallel;
 
 // Re-export ligand quality types for convenience
 #[cfg(feature = "ligand-quality")]

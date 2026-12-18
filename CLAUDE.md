@@ -94,7 +94,7 @@ benchmark_results/      # Results from full PDB archive benchmark
 | `rcsb` | RCSB PDB search API and file download | `reqwest`, `serde`, `serde_json` |
 | `rcsb-async` | Async/concurrent bulk downloads with rate limiting | `rcsb`, `tokio`, `futures` |
 | `gzip` | Parse gzip-compressed files (.ent.gz, .pdb.gz) | `flate2` |
-| `parallel` | Parallel processing with Rayon | `rayon` |
+| `parallel` | Read many files on several threads (`pdbrust::parallel`) | `rayon` |
 | `geometry` | RMSD, LDDT, and geometric analysis with nalgebra | `nalgebra` |
 | `dssp` | DSSP-like secondary structure assignment | - |
 | `ligand-quality` | PoseBusters-style ligand pose validation | - |
