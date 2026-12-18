@@ -26,6 +26,27 @@
 //! - Protein volume overlap (<7.5% at 0.8 vdW scaling)
 //! - Cofactor distance checks
 //!
+//! # Agreement with PoseBusters
+//!
+//! The checks follow PoseBusters' `dock` configuration and are compared with
+//! PoseBusters 0.6.5 in `validation/run_posebusters.py`:
+//!
+//! - radii are those of RDKit's periodic table, which PoseBusters uses;
+//! - hydrogens are left out of every check;
+//! - organic cofactors are judged by van der Waals radii, inorganic cofactors
+//!   (metal ions, halides, sulfate, phosphate, iron-sulfur clusters) by
+//!   covalent radii;
+//! - the volume overlap follows RDKit's shape model.
+//!
+//! Three things differ on purpose:
+//!
+//! - atom pairs that the CONECT records of the file list as bonded are not
+//!   counted as clashes (covalent ligands, metal coordination). PoseBusters
+//!   does not read CONECT records;
+//! - `DOD` and other water names are treated as water; PoseBusters knows
+//!   `HOH` only;
+//! - every residue with the given name is checked together as one ligand.
+//!
 //! # Examples
 //!
 //! ```ignore
@@ -82,7 +103,7 @@ pub use clash::AtomClash;
 pub use report::LigandPoseReport;
 
 // Re-export radii functions for advanced users
-pub use radii::{covalent_radius, vdw_radius};
+pub use radii::{covalent_radius, is_inorganic_cofactor, is_metal, vdw_radius};
 
 use crate::core::PdbStructure;
 

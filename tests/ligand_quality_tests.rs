@@ -478,16 +478,16 @@ fn test_vdw_radii_available() {
 
     // Common organic elements
     assert!((vdw_radius("C") - 1.70).abs() < 0.01);
-    assert!((vdw_radius("N") - 1.55).abs() < 0.01);
-    assert!((vdw_radius("O") - 1.52).abs() < 0.01);
+    assert!((vdw_radius("N") - 1.60).abs() < 0.01);
+    assert!((vdw_radius("O") - 1.55).abs() < 0.01);
     assert!((vdw_radius("H") - 1.20).abs() < 0.01);
     assert!((vdw_radius("S") - 1.80).abs() < 0.01);
 
     // Halogens
-    assert!((vdw_radius("F") - 1.47).abs() < 0.01);
-    assert!((vdw_radius("CL") - 1.75).abs() < 0.01);
-    assert!((vdw_radius("BR") - 1.85).abs() < 0.01);
-    assert!((vdw_radius("I") - 1.98).abs() < 0.01);
+    assert!((vdw_radius("F") - 1.50).abs() < 0.01);
+    assert!((vdw_radius("CL") - 1.80).abs() < 0.01);
+    assert!((vdw_radius("BR") - 1.90).abs() < 0.01);
+    assert!((vdw_radius("I") - 2.10).abs() < 0.01);
 
     // Metals
     assert!(vdw_radius("FE") > 1.5);
@@ -539,4 +539,210 @@ fn test_covalent_ligand_excluded_from_clash() {
     // Should not report clash because atoms are covalently bonded
     assert!(!report.has_protein_clash);
     assert_eq!(report.num_clashes, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Agreement with PoseBusters 0.6.5 (see validation/run_posebusters.py)
+// ---------------------------------------------------------------------------
+
+/// A backbone fragment far from everything else, so reports have a protein.
+fn protein_fragment() -> Vec<Atom> {
+    vec![
+        create_atom(1, "N", "ALA", "A", 1, 0.0, 0.0, 0.0, "N", false),
+        create_atom(2, "CA", "ALA", "A", 1, 1.458, 0.0, 0.0, "C", false),
+        create_atom(3, "C", "ALA", "A", 1, 2.009, 1.420, 0.0, "C", false),
+        create_atom(4, "O", "ALA", "A", 1, 1.251, 2.390, 0.0, "O", false),
+    ]
+}
+
+#[test]
+fn radii_are_those_of_rdkit() {
+    use pdbrust::ligand_quality::{covalent_radius, vdw_radius};
+
+    // PoseBusters takes its radii from RDKit's periodic table.
+    for (element, vdw, covalent) in [
+        ("H", 1.2, 0.31),
+        ("C", 1.7, 0.76),
+        ("N", 1.6, 0.71),
+        ("O", 1.55, 0.66),
+        ("S", 1.8, 1.05),
+        ("ZN", 2.1, 1.22),
+        ("FE", 2.05, 1.32),
+        ("CA", 2.4, 1.76),
+        ("Zn", 2.1, 1.22),
+    ] {
+        assert_eq!(
+            vdw_radius(element),
+            vdw,
+            "van der Waals radius of {element}"
+        );
+        assert_eq!(
+            covalent_radius(element),
+            covalent,
+            "covalent radius of {element}"
+        );
+    }
+    // Deuterium is hydrogen.
+    assert_eq!(vdw_radius("D"), 1.2);
+}
+
+#[test]
+fn hydrogens_are_left_out_of_the_distance_check() {
+    let mut structure = PdbStructure::new();
+    structure.atoms = protein_fragment();
+    // Ligand carbon 4 A from the nitrogen, with a hydrogen pointing at it,
+    // and a protein hydrogen pointing back.
+    structure.atoms.push(create_atom(
+        5, "H", "ALA", "A", 1, -1.0, 0.0, 0.0, "H", false,
+    ));
+    structure.atoms.push(create_atom(
+        10, "C1", "LIG", "A", 100, -4.0, 0.0, 0.0, "C", true,
+    ));
+    structure.atoms.push(create_atom(
+        11, "H1", "LIG", "A", 100, -2.9, 0.0, 0.0, "H", true,
+    ));
+
+    let report = structure.ligand_pose_quality("LIG").unwrap();
+    assert_eq!(report.num_clashes, 0, "{:?}", report.clashes);
+    assert!((report.min_protein_ligand_distance - 4.0).abs() < 1e-9);
+    assert!(report.passes_distance_check);
+}
+
+#[test]
+fn a_metal_ion_next_to_the_protein_is_a_clash_as_in_posebusters() {
+    let mut structure = PdbStructure::new();
+    structure.atoms = protein_fragment();
+    // Zinc 2.1 A from the nitrogen: (2.1 + 1.6) * 0.75 = 2.775 A is the limit.
+    structure.atoms.push(create_atom(
+        10, "ZN", "ZN", "A", 100, -2.1, 0.0, 0.0, "ZN", true,
+    ));
+
+    let report = structure.ligand_pose_quality("ZN").unwrap();
+    assert_eq!(report.num_clashes, 1);
+    assert!((report.clashes[0].expected_min_distance - 2.775).abs() < 1e-9);
+}
+
+#[test]
+fn cofactors_follow_the_posebusters_rules() {
+    let ligand_with = |cofactor: Atom| {
+        let mut structure = PdbStructure::new();
+        structure.atoms = protein_fragment();
+        structure.atoms.push(create_atom(
+            10, "C1", "LIG", "A", 100, 20.0, 0.0, 0.0, "C", true,
+        ));
+        structure.atoms.push(cofactor);
+        structure
+            .ligand_pose_quality("LIG")
+            .unwrap()
+            .num_cofactor_clashes
+    };
+
+    // Organic cofactor: van der Waals radii, (1.7 + 1.7) * 0.75 = 2.55 A.
+    assert_eq!(
+        ligand_with(create_atom(
+            20, "C1", "NAD", "A", 200, 22.0, 0.0, 0.0, "C", true
+        )),
+        1
+    );
+    assert_eq!(
+        ligand_with(create_atom(
+            20, "C1", "NAD", "A", 200, 22.6, 0.0, 0.0, "C", true
+        )),
+        0
+    );
+    // Metal ion: covalent radii, (0.76 + 1.22) * 0.75 = 1.485 A.
+    assert_eq!(
+        ligand_with(create_atom(
+            20, "ZN", "ZN", "A", 200, 22.0, 0.0, 0.0, "ZN", true
+        )),
+        0
+    );
+    assert_eq!(
+        ligand_with(create_atom(
+            20, "ZN", "ZN", "A", 200, 21.4, 0.0, 0.0, "ZN", true
+        )),
+        1
+    );
+    // Sulfate is an inorganic cofactor: (0.76 + 0.66) * 0.75 = 1.065 A for C-O.
+    assert_eq!(
+        ligand_with(create_atom(
+            20, "O1", "SO4", "A", 200, 22.0, 0.0, 0.0, "O", true
+        )),
+        0
+    );
+    // Hydrogens of a cofactor are left out.
+    assert_eq!(
+        ligand_with(create_atom(
+            20, "H1", "NAD", "A", 200, 21.0, 0.0, 0.0, "H", true
+        )),
+        0
+    );
+}
+
+#[test]
+fn volume_overlap_of_1hsg_matches_posebusters() {
+    let structure = pdbrust::parse_pdb_file("examples/pdb_files/1HSG.pdb").unwrap();
+    let report = structure.ligand_pose_quality("MK1").unwrap();
+
+    // PoseBusters 0.6.5: smallest distance 2.626 A, no clash, overlap 0.594%.
+    assert!((report.min_protein_ligand_distance - 2.626).abs() < 0.002);
+    assert_eq!(report.num_clashes, 0);
+    assert!(
+        (report.protein_volume_overlap_pct - 0.594).abs() < 0.3,
+        "overlap {}",
+        report.protein_volume_overlap_pct
+    );
+    assert!(report.is_geometry_valid);
+}
+
+#[test]
+fn volume_overlap_follows_the_shape_model_of_rdkit() {
+    use pdbrust::ligand_quality::LigandPoseReport;
+    let overlap = |separation: f64| -> LigandPoseReport {
+        let mut structure = PdbStructure::new();
+        structure.atoms.push(create_atom(
+            1, "CA", "ALA", "A", 1, 0.0, 0.0, 0.0, "C", false,
+        ));
+        structure.atoms.push(create_atom(
+            10, "C1", "LIG", "A", 100, separation, 0.0, 0.0, "C", true,
+        ));
+        structure.ligand_pose_quality("LIG").unwrap()
+    };
+    // Same place: complete overlap.
+    assert!((overlap(0.0).protein_volume_overlap_pct - 100.0).abs() < 1e-9);
+    // The shape of an atom reaches 0.8 * 1.7 + 0.5 = 1.86 A, in three steps of
+    // decreasing weight, so two carbons still overlap a little at 3.2 A
+    // (hard spheres of 1.36 A would not) and no longer at 4 A.
+    let near = overlap(3.2).protein_volume_overlap_pct;
+    assert!(near > 0.5 && near < 15.0, "overlap {near}");
+    assert_eq!(overlap(4.0).protein_volume_overlap_pct, 0.0);
+}
+
+#[test]
+fn copies_of_a_ligand_far_apart_are_checked_quickly() {
+    let mut structure = PdbStructure::new();
+    structure.atoms = protein_fragment();
+    for copy in 0..40 {
+        let x = 50.0 * copy as f64;
+        structure.atoms.push(create_atom(
+            100 + copy,
+            "NA",
+            "NA",
+            "A",
+            100 + copy,
+            x,
+            30.0,
+            0.0,
+            "NA",
+            true,
+        ));
+    }
+    let start = std::time::Instant::now();
+    let report = structure.ligand_pose_quality("NA").unwrap();
+    assert_eq!(report.protein_volume_overlap_pct, 0.0);
+    assert!(
+        start.elapsed().as_secs_f64() < 2.0,
+        "took {:?}",
+        start.elapsed()
+    );
 }
