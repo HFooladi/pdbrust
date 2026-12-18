@@ -67,17 +67,9 @@ pub fn mmcif_to_pdb_structure_with_ids(
     Ok(structure)
 }
 
-/// A CIF value without its quotes; `None` for `?`, `.` and empty values.
+/// A CIF value; `None` for `?`, `.` and empty values.
 fn plain_value(value: &str) -> Option<&str> {
     let value = value.trim();
-    let quoted = value.len() > 1
-        && ((value.starts_with('"') && value.ends_with('"'))
-            || (value.starts_with('\'') && value.ends_with('\'')));
-    let value = if quoted {
-        value[1..value.len() - 1].trim()
-    } else {
-        value
-    };
     (!value.is_empty() && value != "?" && value != ".").then_some(value)
 }
 
@@ -130,18 +122,11 @@ fn parse_header_info(parser: &MmcifParser, structure: &mut PdbStructure) -> Resu
     if let Some(struct_category) = parser.get_category("struct") {
         if let Some(row) = struct_category.get_row(0) {
             if let Some(title) = row.get("title") {
-                // Remove surrounding quotes (CIF values may use ' or ")
-                let is_quoted = title.len() > 1
-                    && ((title.starts_with('"') && title.ends_with('"'))
-                        || (title.starts_with('\'') && title.ends_with('\'')));
-                let clean_title = if is_quoted {
-                    &title[1..title.len() - 1]
-                } else {
-                    title
-                };
+                // A title in a text field may run over several lines.
+                let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
                 // "?" (unknown) and "." (inapplicable) are not text.
-                if !clean_title.is_empty() && clean_title != "?" && clean_title != "." {
-                    structure.title = Some(clean_title.to_string());
+                if !title.is_empty() && title != "?" && title != "." {
+                    structure.title = Some(title);
                 }
             }
         }

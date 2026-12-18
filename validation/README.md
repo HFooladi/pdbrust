@@ -13,6 +13,7 @@ README, the documentation or a publication should come from a file under `result
 | Analyses with and without the extra conformers | pdbrust itself | `run_altloc_effect.py` | available |
 | Alpha carbons (calcium ions share the name `CA`) | gemmi | `run_alpha_carbons.py` | available |
 | PDB writer, TER records | the original files | `run_writer.py` | available |
+| CIF reader (every category, column and value) | gemmi | `run_cif.py` (needs `tools/cif_dump`) | available |
 | Unit cell (CRYST1, `_cell`) | gemmi and the original files | `run_unit_cell.py` | available |
 | Secondary structure (DSSP) | mkdssp | `run_dssp.py` | available |
 | lDDT | OpenStructure | `run_lddt.py` | available |
@@ -34,6 +35,16 @@ validation/.venv/bin/python validation/summarize.py <version>-<commit>
 ```
 
 Use `--limit 20` for a quick check.
+
+## Running the CIF reader comparison
+
+`run_cif.py` compares the tables pdbrust reads from each mmCIF file with gemmi's, value by value. pdbrust's tables
+are printed by a small Rust program that is built once:
+
+```bash
+cargo build --release --manifest-path validation/tools/cif_dump/Cargo.toml
+python validation/run_cif.py --label <label> --jobs 16
+```
 
 ## Running the secondary-structure comparison
 

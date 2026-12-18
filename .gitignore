@@ -22,3 +22,6 @@ build/
 
 # Validation harness: downloaded structures and the wwPDB index are not committed
 /validation/data/
+
+# Validation tools (small Rust programs used by the harness)
+validation/tools/*/target/
