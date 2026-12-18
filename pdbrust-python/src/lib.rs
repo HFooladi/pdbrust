@@ -51,6 +51,7 @@ fn _pdbrust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<records::PyConect>()?;
     m.add_class::<records::PyRemark>()?;
     m.add_class::<records::PyModel>()?;
+    m.add_class::<records::PyUnitCell>()?;
 
     // Molecular inventory (always available)
     m.add_class::<inventory::PyMolecularInventory>()?;

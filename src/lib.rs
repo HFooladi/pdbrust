@@ -337,7 +337,7 @@ pub use parser::{
     parse_mmcif_string, parse_mmcif_string_with_ids, parse_pdb_file, parse_pdb_reader,
     parse_pdb_string, parse_structure_file,
 };
-pub use records::{Atom, Conect, Model, Remark, Residue, SSBond, SeqRes};
+pub use records::{Atom, Conect, Model, Remark, Residue, SSBond, SeqRes, UnitCell};
 pub use writer::{write_mmcif, write_mmcif_file, write_mmcif_string, write_pdb, write_pdb_file};
 
 // Gzip parsing functions (requires "gzip" feature)

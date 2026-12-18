@@ -201,10 +201,28 @@ Baseline `results/before-writer-ter`: no TER record was written (12,679 in the 1
 ### Open
 
 - 7KZL and 8TM9 each have a chain made only of HETATM residues (a modified oligomer); it gets no TER record.
-- The writer still drops CRYST1 (issue #30) and every other record the parser does not keep.
+- The writer writes only the records the parser keeps; HELIX, SHEET, ANISOU, ORIGX, SCALE and others are dropped.
 
 ### Not compared
 
 - Files in which several molecules share a chain ID (simulation output): TER positions come from chain IDs, so
   such molecules are not separated.
 - Whether other programs read the written files the same way as the originals.
+
+## Unit cell vs gemmi 0.7.5 (`run_unit_cell.py`, `results/unit-cell`, both formats of `parser_v1`)
+
+Lengths, angles, space group and Z agree with gemmi for all 1,902 PDB files and 1,718 mmCIF files that give a
+cell. Written back and read again, the cell is unchanged in every file, and the CRYST1 line written is the line
+of the original file in all 1,902 PDB files.
+
+### Accepted
+
+- A cell record without numbers (7 PDB files with an empty CRYST1, 2 mmCIF files with `?` for every length):
+  pdbrust reports no cell; gemmi substitutes lengths of 1 and angles of 90. When such a file is written back
+  the empty CRYST1 record is not written.
+
+### Not compared
+
+- CRYST1 records that do not follow the columns (simulation output); read as six numbers separated by white
+  space, covered by a unit test only.
+- ORIGX and SCALE records are neither read nor written.

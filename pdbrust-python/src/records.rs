@@ -1,6 +1,6 @@
 //! Python bindings for PDB record types (SSBond, SeqRes, Conect, Remark, Model)
 
-use pdbrust::{Conect, Model, Remark, SSBond, SeqRes};
+use pdbrust::{Conect, Model, Remark, SSBond, SeqRes, UnitCell};
 use pyo3::prelude::*;
 
 use crate::atom::PyAtom;
@@ -305,5 +305,90 @@ impl From<&Model> for PyModel {
         PyModel {
             inner: model.clone(),
         }
+    }
+}
+
+/// Unit cell of a crystal structure, or the periodic box of a simulation
+///
+/// Read from the CRYST1 record of a PDB file or the _cell category of an
+/// mmCIF file.
+#[pyclass(name = "UnitCell", from_py_object)]
+#[derive(Clone)]
+pub struct PyUnitCell {
+    inner: UnitCell,
+}
+
+#[pymethods]
+impl PyUnitCell {
+    /// Length of cell edge a in Angstroms
+    #[getter]
+    fn a(&self) -> f64 {
+        self.inner.a
+    }
+
+    /// Length of cell edge b in Angstroms
+    #[getter]
+    fn b(&self) -> f64 {
+        self.inner.b
+    }
+
+    /// Length of cell edge c in Angstroms
+    #[getter]
+    fn c(&self) -> f64 {
+        self.inner.c
+    }
+
+    /// Angle alpha in degrees
+    #[getter]
+    fn alpha(&self) -> f64 {
+        self.inner.alpha
+    }
+
+    /// Angle beta in degrees
+    #[getter]
+    fn beta(&self) -> f64 {
+        self.inner.beta
+    }
+
+    /// Angle gamma in degrees
+    #[getter]
+    fn gamma(&self) -> f64 {
+        self.inner.gamma
+    }
+
+    /// Hermann-Mauguin space group symbol (if present)
+    #[getter]
+    fn space_group(&self) -> Option<&str> {
+        self.inner.space_group.as_deref()
+    }
+
+    /// Z value (if present)
+    #[getter]
+    fn z(&self) -> Option<i32> {
+        self.inner.z
+    }
+
+    /// Volume of the cell in cubic Angstroms
+    fn volume(&self) -> f64 {
+        self.inner.volume()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "UnitCell(a={}, b={}, c={}, alpha={}, beta={}, gamma={}, space_group={:?})",
+            self.inner.a,
+            self.inner.b,
+            self.inner.c,
+            self.inner.alpha,
+            self.inner.beta,
+            self.inner.gamma,
+            self.inner.space_group.as_deref().unwrap_or("")
+        )
+    }
+}
+
+impl From<UnitCell> for PyUnitCell {
+    fn from(inner: UnitCell) -> Self {
+        PyUnitCell { inner }
     }
 }

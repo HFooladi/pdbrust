@@ -98,6 +98,7 @@ impl PdbStructure {
             remarks: self.remarks.clone(),
             models: Vec::new(), // Models need special handling
             current_model: self.current_model,
+            unit_cell: self.unit_cell.clone(),
         }
     }
 
@@ -157,6 +158,7 @@ impl PdbStructure {
             remarks: self.remarks.clone(),
             models: Vec::new(),
             current_model: self.current_model,
+            unit_cell: self.unit_cell.clone(),
         }
     }
 
@@ -198,6 +200,7 @@ impl PdbStructure {
             remarks: self.remarks.clone(),
             models: Vec::new(),
             current_model: self.current_model,
+            unit_cell: self.unit_cell.clone(),
         }
     }
 
@@ -228,6 +231,7 @@ impl PdbStructure {
             remarks: self.remarks.clone(),
             models: Vec::new(),
             current_model: self.current_model,
+            unit_cell: self.unit_cell.clone(),
         }
     }
 
@@ -257,6 +261,7 @@ impl PdbStructure {
             remarks: self.remarks.clone(),
             models: Vec::new(),
             current_model: self.current_model,
+            unit_cell: self.unit_cell.clone(),
         }
     }
 
@@ -305,6 +310,7 @@ impl PdbStructure {
             remarks: self.remarks.clone(),
             models: Vec::new(),
             current_model: self.current_model,
+            unit_cell: self.unit_cell.clone(),
         }
     }
 

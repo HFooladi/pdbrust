@@ -507,3 +507,84 @@ END
     let written = pdb_text(&parse_pdb_string(text).unwrap());
     assert!(records(&written, "TER").is_empty());
 }
+
+/// Issue #30: CRYST1 was neither read nor written.
+const WITH_CELL: &str = "\
+CRYST1   79.637   79.637   79.637 109.47 109.47 109.47 P 1           1          
+ATOM      1  N   GLU A   1      54.956  34.068  12.167  1.00  0.00           N  
+ATOM      2  CA  GLU A   1      55.620  34.900  13.180  1.00  0.00           C  
+TER       3      GLU A   1                                                      
+END
+";
+
+#[test]
+fn unit_cell_is_read_from_cryst1() {
+    let structure = parse_pdb_string(WITH_CELL).unwrap();
+    let cell = structure.unit_cell.expect("unit cell");
+    assert_eq!((cell.a, cell.b, cell.c), (79.637, 79.637, 79.637));
+    assert_eq!(
+        (cell.alpha, cell.beta, cell.gamma),
+        (109.47, 109.47, 109.47)
+    );
+    assert_eq!(cell.space_group.as_deref(), Some("P 1"));
+    assert_eq!(cell.z, Some(1));
+
+    assert!(parse_pdb_string(TWO_CHAINS).unwrap().unit_cell.is_none());
+}
+
+#[test]
+fn unit_cell_is_read_from_a_cryst1_record_without_space_group() {
+    // Simulation programs often write the six numbers only.
+    let text = "CRYST1   30.000   40.000   50.000  90.00  90.00  90.00\nEND\n";
+    let cell = parse_pdb_string(text).unwrap().unit_cell.unwrap();
+    assert_eq!((cell.a, cell.b, cell.c), (30.0, 40.0, 50.0));
+    assert_eq!(cell.space_group, None);
+    assert_eq!(cell.z, None);
+    assert_eq!(
+        records(&pdb_text(&parse_pdb_string(text).unwrap()), "CRYST1"),
+        ["CRYST1   30.000   40.000   50.000  90.00  90.00  90.00"]
+    );
+}
+
+#[test]
+fn the_file_of_issue_30_is_written_back_unchanged() {
+    let structure = parse_pdb_string(WITH_CELL).unwrap();
+    let text = pdb_text(&structure);
+    let trimmed =
+        |text: &str| -> Vec<String> { text.lines().map(|l| l.trim_end().to_string()).collect() };
+    assert_eq!(trimmed(&text), trimmed(WITH_CELL));
+}
+
+#[test]
+fn cryst1_is_written_with_the_space_group_of_a_crystal_structure() {
+    let line = "CRYST1   61.777   61.777  155.340  90.00  90.00 120.00 P 31 2 1      6";
+    let text = format!("{line}\nEND\n");
+    let written = pdb_text(&parse_pdb_string(&text).unwrap());
+    assert_eq!(records(&written, "CRYST1"), [line]);
+}
+
+#[test]
+fn unit_cell_survives_filters_and_mmcif() {
+    let structure = parse_pdb_string(WITH_CELL).unwrap();
+    let cell = structure.unit_cell.clone();
+
+    let cif = write_mmcif_string(&structure).unwrap();
+    assert_eq!(parse_mmcif_string(&cif).unwrap().unit_cell, cell);
+    #[cfg(feature = "filter")]
+    {
+        assert_eq!(structure.keep_only_ca().unit_cell, cell);
+        assert_eq!(structure.select("name CA").unwrap().unit_cell, cell);
+    }
+}
+
+#[test]
+fn a_unit_cell_too_large_for_the_pdb_format_is_rejected() {
+    let mut structure = parse_pdb_string(WITH_CELL).unwrap();
+    structure.unit_cell.as_mut().unwrap().a = 123456.0;
+    let mut buffer = Vec::new();
+    assert!(matches!(
+        write_pdb(&structure, &mut buffer),
+        Err(PdbError::InvalidRecord(_))
+    ));
+    assert!(buffer.is_empty());
+}

@@ -31,6 +31,7 @@ from pdbrust._pdbrust import (
     SeqRes,
     Conect,
     Remark,
+    UnitCell,
     Model,
     # Molecular inventory
     MolecularInventory,
@@ -149,6 +150,7 @@ __all__ = [
     "SeqRes",
     "Conect",
     "Remark",
+    "UnitCell",
     "Model",
     # Molecular inventory
     "MolecularInventory",

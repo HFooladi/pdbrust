@@ -25,7 +25,7 @@
 //! ```
 
 use crate::error::PdbError;
-use crate::records::{Atom, Conect, Model, Remark, SSBond, SeqRes};
+use crate::records::{Atom, Conect, Model, Remark, SSBond, SeqRes, UnitCell};
 use std::path::Path;
 
 /// Main structure representing a PDB file.
@@ -49,6 +49,7 @@ use std::path::Path;
 /// * `remarks` - Additional information from REMARK records
 /// * `models` - List of models in case of multi-model structures
 /// * `current_model` - Currently active model number (if any)
+/// * `unit_cell` - Unit cell from the CRYST1 record, if any
 ///
 /// # Examples
 /// ```ignore
@@ -80,6 +81,8 @@ pub struct PdbStructure {
     pub models: Vec<Model>,
     /// Currently active model number (if any).
     pub current_model: Option<i32>,
+    /// Unit cell from the CRYST1 record (or `_cell` in mmCIF), if the file has one.
+    pub unit_cell: Option<UnitCell>,
 }
 
 impl PdbStructure {
@@ -106,6 +109,7 @@ impl PdbStructure {
             remarks: Vec::new(),
             models: Vec::new(),
             current_model: None,
+            unit_cell: None,
         }
     }
 
