@@ -91,6 +91,8 @@ fn _pdbrust(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<descriptors::PyProteinLigandHBond>()?;
         m.add_class::<descriptors::PySaltBridge>()?;
         m.add_class::<descriptors::PyHydrophobicContact>()?;
+        m.add_class::<descriptors::PyPiStacking>()?;
+        m.add_class::<descriptors::PyPiCation>()?;
         m.add_class::<descriptors::PyLigandInteractionProfile>()?;
         m.add_class::<descriptors::PyBindingSite>()?;
     }

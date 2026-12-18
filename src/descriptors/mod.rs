@@ -82,8 +82,8 @@ pub use alphafold::{ConfidenceCategory, ResiduePlddt};
 
 // Re-export protein-ligand interaction types
 pub use interactions::{
-    BindingSite, ContactResidue, HydrophobicContact, LigandInteractionProfile, ProteinLigandHBond,
-    SaltBridge,
+    BindingSite, ContactResidue, HydrophobicContact, LigandInteractionProfile, PiCation,
+    PiStacking, PiStackingKind, ProteinLigandHBond, SaltBridge,
 };
 
 use std::collections::HashMap;

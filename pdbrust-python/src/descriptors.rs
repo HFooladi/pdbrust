@@ -2,7 +2,8 @@
 
 use pdbrust::descriptors::{
     BindingSite, ConfidenceCategory, ContactResidue, HydrophobicContact, LigandInteractionProfile,
-    ProteinLigandHBond, ResidueBFactor, ResiduePlddt, SaltBridge, StructureDescriptors,
+    PiCation, PiStacking, PiStackingKind, ProteinLigandHBond, ResidueBFactor, ResiduePlddt,
+    SaltBridge, StructureDescriptors,
 };
 use pyo3::conversion::IntoPyObjectExt;
 use pyo3::prelude::*;
@@ -561,6 +562,13 @@ impl PyProteinLigandHBond {
         self.inner.distance
     }
 
+    /// Angle donor-hydrogen-acceptor in degrees, with the hydrogen placed
+    /// from the heavy atoms (the best possible angle if it can rotate)
+    #[getter]
+    fn angle(&self) -> f64 {
+        self.inner.angle
+    }
+
     #[getter]
     fn is_protein_donor(&self) -> bool {
         self.inner.is_protein_donor
@@ -608,9 +616,10 @@ impl PySaltBridge {
         &self.inner.protein_resname
     }
 
+    /// Atoms of the charged group of the protein
     #[getter]
-    fn protein_atom(&self) -> &str {
-        &self.inner.protein_atom
+    fn protein_atoms(&self) -> Vec<String> {
+        self.inner.protein_atoms.clone()
     }
 
     #[getter]
@@ -618,11 +627,13 @@ impl PySaltBridge {
         &self.inner.ligand_name
     }
 
+    /// Atoms of the charged group of the ligand
     #[getter]
-    fn ligand_atom(&self) -> &str {
-        &self.inner.ligand_atom
+    fn ligand_atoms(&self) -> Vec<String> {
+        self.inner.ligand_atoms.clone()
     }
 
+    /// Distance between the centres of the two charged groups
     #[getter]
     fn distance(&self) -> f64 {
         self.inner.distance
@@ -635,11 +646,12 @@ impl PySaltBridge {
 
     fn __repr__(&self) -> String {
         format!(
-            "SaltBridge({}:{}-{}:{}, dist={:.2})",
+            "SaltBridge({}{}:{}-{}:{}, dist={:.2})",
             self.inner.protein_resname,
-            self.inner.protein_atom,
+            self.inner.protein_resid,
+            self.inner.protein_atoms.join(","),
             self.inner.ligand_name,
-            self.inner.ligand_atom,
+            self.inner.ligand_atoms.join(","),
             self.inner.distance
         )
     }
@@ -713,6 +725,164 @@ impl From<HydrophobicContact> for PyHydrophobicContact {
     }
 }
 
+/// Stacking of an aromatic ring of the protein and one of the ligand
+#[pyclass(name = "PiStacking", from_py_object)]
+#[derive(Clone)]
+pub struct PyPiStacking {
+    pub(crate) inner: PiStacking,
+}
+
+#[pymethods]
+impl PyPiStacking {
+    #[getter]
+    fn protein_chain(&self) -> &str {
+        &self.inner.protein_chain
+    }
+
+    #[getter]
+    fn protein_resid(&self) -> i32 {
+        self.inner.protein_resid
+    }
+
+    #[getter]
+    fn protein_resname(&self) -> &str {
+        &self.inner.protein_resname
+    }
+
+    #[getter]
+    fn protein_ring_atoms(&self) -> Vec<String> {
+        self.inner.protein_ring_atoms.clone()
+    }
+
+    #[getter]
+    fn ligand_name(&self) -> &str {
+        &self.inner.ligand_name
+    }
+
+    #[getter]
+    fn ligand_ring_atoms(&self) -> Vec<String> {
+        self.inner.ligand_ring_atoms.clone()
+    }
+
+    /// Distance between the ring centres
+    #[getter]
+    fn distance(&self) -> f64 {
+        self.inner.distance
+    }
+
+    /// Angle between the ring planes in degrees (0 to 90)
+    #[getter]
+    fn angle(&self) -> f64 {
+        self.inner.angle
+    }
+
+    /// Sideways shift of one ring centre from the axis of the other
+    #[getter]
+    fn offset(&self) -> f64 {
+        self.inner.offset
+    }
+
+    /// "parallel" or "t-shaped"
+    #[getter]
+    fn kind(&self) -> &'static str {
+        match self.inner.kind {
+            PiStackingKind::Parallel => "parallel",
+            PiStackingKind::TShaped => "t-shaped",
+        }
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "PiStacking({}{}-{}, {}, dist={:.2})",
+            self.inner.protein_resname,
+            self.inner.protein_resid,
+            self.inner.ligand_name,
+            self.kind(),
+            self.inner.distance
+        )
+    }
+}
+
+impl From<PiStacking> for PyPiStacking {
+    fn from(stacking: PiStacking) -> Self {
+        PyPiStacking { inner: stacking }
+    }
+}
+
+/// Interaction of a positively charged group with an aromatic ring
+#[pyclass(name = "PiCation", from_py_object)]
+#[derive(Clone)]
+pub struct PyPiCation {
+    pub(crate) inner: PiCation,
+}
+
+#[pymethods]
+impl PyPiCation {
+    #[getter]
+    fn protein_chain(&self) -> &str {
+        &self.inner.protein_chain
+    }
+
+    #[getter]
+    fn protein_resid(&self) -> i32 {
+        self.inner.protein_resid
+    }
+
+    #[getter]
+    fn protein_resname(&self) -> &str {
+        &self.inner.protein_resname
+    }
+
+    #[getter]
+    fn ligand_name(&self) -> &str {
+        &self.inner.ligand_name
+    }
+
+    #[getter]
+    fn ring_atoms(&self) -> Vec<String> {
+        self.inner.ring_atoms.clone()
+    }
+
+    #[getter]
+    fn charged_atoms(&self) -> Vec<String> {
+        self.inner.charged_atoms.clone()
+    }
+
+    /// Distance between the ring centre and the centre of charge
+    #[getter]
+    fn distance(&self) -> f64 {
+        self.inner.distance
+    }
+
+    /// Sideways shift of the charge from the ring axis
+    #[getter]
+    fn offset(&self) -> f64 {
+        self.inner.offset
+    }
+
+    /// True if the charged group is the protein's and the ring the ligand's
+    #[getter]
+    fn protein_is_charged(&self) -> bool {
+        self.inner.protein_is_charged
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "PiCation({}{}-{}, dist={:.2})",
+            self.inner.protein_resname,
+            self.inner.protein_resid,
+            self.inner.ligand_name,
+            self.inner.distance
+        )
+    }
+}
+
+impl From<PiCation> for PyPiCation {
+    fn from(found: PiCation) -> Self {
+        PyPiCation { inner: found }
+    }
+}
+
 /// Ligand interaction profile
 #[pyclass(name = "LigandInteractionProfile", from_py_object)]
 #[derive(Clone)]
@@ -773,6 +943,30 @@ impl PyLigandInteractionProfile {
             .collect()
     }
 
+    #[getter]
+    fn pi_stackings(&self) -> Vec<PyPiStacking> {
+        self.inner
+            .pi_stackings
+            .iter()
+            .map(|s| PyPiStacking::from(s.clone()))
+            .collect()
+    }
+
+    #[getter]
+    fn pi_cations(&self) -> Vec<PyPiCation> {
+        self.inner
+            .pi_cations
+            .iter()
+            .map(|c| PyPiCation::from(c.clone()))
+            .collect()
+    }
+
+    /// Insertion code of the ligand residue, or None
+    #[getter]
+    fn ligand_ins_code(&self) -> Option<char> {
+        self.inner.ligand_ins_code
+    }
+
     /// Total number of interactions
     fn total_interactions(&self) -> usize {
         self.inner.total_interactions()
@@ -785,8 +979,10 @@ impl PyLigandInteractionProfile {
 
     fn __repr__(&self) -> String {
         format!(
-            "LigandInteractionProfile({}, contacts={}, hbonds={}, salt={}, hydrophobic={})",
+            "LigandInteractionProfile({} {}{}, contacts={}, hbonds={}, salt={}, hydrophobic={})",
             self.inner.ligand_name,
+            self.inner.ligand_chain,
+            self.inner.ligand_resid,
             self.inner.contact_residues.len(),
             self.inner.hydrogen_bonds.len(),
             self.inner.salt_bridges.len(),
