@@ -286,7 +286,7 @@ fn selected_atoms<'a>(structure: &'a PdbStructure, selection: &AtomSelection) ->
     structure
         .atoms
         .iter()
-        .filter(|atom| selection.matches(&atom.name) && !is_hydrogen(atom))
+        .filter(|atom| selection.selects(atom) && !is_hydrogen(atom))
         // The terminal oxygen is left out, as in OpenStructure: predicted
         // models usually lack it, and it is interchangeable with O.
         .filter(|atom| matches!(selection, AtomSelection::Custom(_)) || atom.name.trim() != "OXT")

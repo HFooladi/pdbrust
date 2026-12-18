@@ -78,7 +78,7 @@ impl PdbStructure {
         let ca_bfactors: Vec<f64> = structure
             .atoms
             .iter()
-            .filter(|a| a.name.trim() == "CA")
+            .filter(|a| a.is_alpha_carbon())
             .map(|a| a.temp_factor)
             .collect();
 

@@ -86,7 +86,7 @@ impl PdbStructure {
 
         // Count residues based on CA atoms
         for atom in &structure.atoms {
-            if atom.name.trim() == "CA" {
+            if atom.is_alpha_carbon() {
                 *counts.entry(atom.residue_name.clone()).or_insert(0) += 1;
                 total += 1;
             }
@@ -219,7 +219,7 @@ impl PdbStructure {
         structure
             .atoms
             .iter()
-            .filter(|atom| atom.name.trim() == "CA")
+            .filter(|atom| atom.is_alpha_carbon())
             .count()
     }
 
@@ -251,7 +251,7 @@ impl PdbStructure {
         let mut chain_residues: HashMap<String, Vec<i32>> = HashMap::new();
 
         for atom in &structure.atoms {
-            if atom.name.trim() == "CA" {
+            if atom.is_alpha_carbon() {
                 chain_residues
                     .entry(atom.chain_id.clone())
                     .or_default()

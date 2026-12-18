@@ -144,6 +144,17 @@ impl PyAtom {
         self.inner.is_backbone()
     }
 
+    /// Check if this is the alpha carbon of a residue
+    ///
+    /// A calcium ion also has the atom name "CA"; it is told apart by its
+    /// element, or by its residue name where the file gives no element.
+    ///
+    /// Returns:
+    ///     True if alpha carbon
+    fn is_alpha_carbon(&self) -> bool {
+        self.inner.is_alpha_carbon()
+    }
+
     /// Check if this is a hydrogen atom
     ///
     /// Returns:

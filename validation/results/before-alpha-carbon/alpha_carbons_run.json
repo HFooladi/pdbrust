@@ -1,0 +1,11 @@
+{
+  "component": "alpha_carbons",
+  "label": "before-alpha-carbon",
+  "pdbrust": "0.7.1",
+  "pdbrust_git": "v0.7.1-18-g7a5abb8-dirty",
+  "gemmi": "0.7.5",
+  "python": "3.11.14",
+  "manifest": "parser_v1.tsv",
+  "entries": 1629,
+  "date": "2026-12-17"
+}

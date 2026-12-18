@@ -165,11 +165,6 @@ mean CA B-factor differed in the same 414; the per-residue B-factor profile diff
 all 533. Ten of the profile differences were not about alternate locations: residues that share a number
 (insertion codes) were returned in an arbitrary order; they now keep file order.
 
-### Open
-
-- A calcium ion has the atom name `CA`, so the CA-based descriptors count it as a residue: 561 ions in 92 of the
-  1,909 PDB files of `parser_v1`.
-
 ### Not compared
 
 - Per-atom B-factor statistics, the all-atom distance matrix and the interaction descriptors still see every
@@ -177,3 +172,19 @@ all 533. Ten of the profile differences were not about alternate locations: resi
 - Ligand checks were run for at most two ligand types per entry, because the check takes 8 to 13 s on entries of
   2,000 to 4,000 atoms.
 - Multi-model entries and mmCIF files.
+
+## Alpha carbons vs gemmi 0.7.5 (`run_alpha_carbons.py`, single-model PDB-format files of `parser_v1`)
+
+### Fixed
+
+A calcium ion has the atom name `CA`, so the CA-based functions took it for an alpha carbon. Baseline
+`results/before-alpha-carbon`: of 1,629 entries, `count_ca_residues()`, `get_ca_coords()` and `keep_only_ca()`
+gave a different number than gemmi (residues with an atom named `CA` whose element is carbon) for the 91 entries
+with such ions (457 ions). After (`results/fix-alpha-carbon`) all 1,629 agree. The DockQ and lDDT comparisons
+give identical files.
+
+### Not compared
+
+- Multi-model entries and mmCIF files.
+- Files without an element column, where the ion is recognised by its residue name `CA` (covered by a unit test
+  only).
