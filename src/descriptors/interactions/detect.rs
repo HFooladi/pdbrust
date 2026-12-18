@@ -2,7 +2,7 @@
 //! limits are those of PLIP (Salentin et al., 2015).
 
 use super::chemistry::{
-    ChargedGroup, Ring, Site, Typing, V3, angle, distance, dot, norm, scale, sub,
+    ChargedGroup, DonorKind, Ring, Site, Typing, V3, angle, distance, dot, norm, scale, sub,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -88,9 +88,8 @@ pub(super) fn salt_bridges<'t>(protein: &'t Typing, ligand: &'t Typing) -> Vec<C
 }
 
 /// Hydrogen bonds: donor and acceptor within the distance limit and the angle
-/// at the hydrogen above the limit. A donor atom gives one bond (the one with
-/// the best angle), and atoms of two groups that form a salt bridge are not
-/// also reported as hydrogen bonded.
+/// at the hydrogen above the limit. A donor atom gives one bond, and atoms of
+/// two groups that form a salt bridge are not also reported as hydrogen bonded.
 pub(super) fn hydrogen_bonds(
     site: &Site,
     protein: &Typing,
@@ -128,7 +127,14 @@ pub(super) fn hydrogen_bonds(
                 if at_hydrogen <= HBOND_MIN_ANGLE {
                     continue;
                 }
-                if chosen.as_ref().is_none_or(|c| at_hydrogen > c.angle) {
+                // A fixed hydrogen goes to the acceptor it points at best. A hydrogen
+                // that can rotate reaches every acceptor at its best angle, so there
+                // the nearest acceptor is taken.
+                let better = |c: &HBond| match donor.kind {
+                    DonorKind::Rotatable => separation < c.distance,
+                    _ => at_hydrogen > c.angle,
+                };
+                if chosen.as_ref().is_none_or(better) {
                     chosen = Some(HBond {
                         donor: donor.atom,
                         acceptor,
@@ -267,7 +273,8 @@ pub(super) fn hydrophobic_contacts(
     };
 
     // The closest atom of each residue, for each ligand atom.
-    let mut per_residue: HashMap<(usize, (&str, i32, Option<char>)), Contact> = HashMap::new();
+    type ResidueKey<'a> = (&'a str, i32, Option<char>);
+    let mut per_residue: HashMap<(usize, ResidueKey), Contact> = HashMap::new();
     for &p in &protein.hydrophobic {
         for &l in &ligand.hydrophobic {
             let d = distance(site.position[p], site.position[l]);

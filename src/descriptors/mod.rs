@@ -63,7 +63,7 @@ mod dihedrals;
 mod hbonds;
 
 mod alphafold;
-mod interactions;
+pub mod interactions;
 
 // Re-export public constants and types
 pub use composition::HYDROPHOBIC_RESIDUES;

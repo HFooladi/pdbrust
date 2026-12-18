@@ -4,24 +4,24 @@ For each entry, pdbrust writes the primary conformer to a PDB file, which is
 put into the numbering PLIP uses (`plip_input.py`: no hydrogens, consecutive
 serial numbers), so both tools see the same atoms and PLIP's atom numbers can
 be turned into atom names. PLIP analyses the file and reports its binding
-sites. Entries with one model are used. A site is compared when its ligand is one residue with at least
-`--min-atoms` non-hydrogen atoms and that residue name occurs once in the
-entry (pdbrust's `ligand_interactions(name)` takes a residue name).
+sites. A site is compared when its ligand is one residue with at least
+`--min-atoms` non-hydrogen atoms; pdbrust analyses the same residue
+(`ligand_interactions_at`). Entries with one model are used.
 
-Compared, per interaction type both tools report:
+Compared, per interaction type, for the standard amino acids of the protein:
 
 - hydrogen bonds: protein residues involved, and atom pairs
-  (protein atom, ligand atom);
-- salt bridges: protein residues involved (PLIP reports charged groups, not
-  atom pairs);
-- hydrophobic contacts: protein residues involved.
+  (protein atom, ligand atom; which of the two donates is not compared);
+- salt bridges: protein residues involved;
+- hydrophobic contacts: protein residues involved, and atom pairs;
+- pi-stacking and cation-pi interactions: protein residues involved.
 
 PLIP is the reference: recall is the share of PLIP's interactions pdbrust
 also reports, precision the share of pdbrust's that PLIP reports. PLIP adds
-hydrogens with Open Babel before it looks for hydrogen bonds; pdbrust works
-on the atoms in the file. PLIP's other interaction types (pi stacking,
-pi-cation, halogen bonds, water bridges, metal complexes) are counted to show
-what pdbrust does not report.
+hydrogens with Open Babel before it looks for hydrogen bonds; pdbrust places
+them from the heavy atoms. PLIP's other interaction types (halogen bonds,
+water bridges, metal complexes) are counted to show what pdbrust does not
+report.
 
     python validation/run_plip.py --label 0.8.0-dev
 """
@@ -42,10 +42,17 @@ import pdbrust
 from plip_input import atom_ids, clean_for_plip
 
 HERE = Path(__file__).resolve().parent
-TYPES = ["hbond_residues", "hbond_pairs", "salt_residues", "hydrophobic_residues"]
-OTHER = ["pi_stacking", "pi_cation", "halogen", "water_bridges", "metal"]
+TYPES = [
+    "hbond_residues", "hbond_pairs", "salt_residues", "hydrophobic_residues", "hydrophobic_pairs",
+    "pi_stacking_residues", "pi_cation_residues",
+]  # fmt: skip
+OTHER = ["halogen", "water_bridges", "metal"]
+# pdbrust before 0.8 analyses a ligand by residue name only; such a build is compared on
+# the ligands whose name occurs once in their entry.
+PER_LIGAND = hasattr(pdbrust.PdbStructure, "ligand_interactions_at")
+AMINO_ACIDS = set("ALA ARG ASN ASP CYS GLN GLU GLY HIS ILE LEU LYS MET PHE PRO SER THR TRP TYR VAL".split())
 COLUMNS = (
-    ["pdb_id", "ligand", "chain", "resid", "status", "ligand_atoms"]
+    ["pdb_id", "ligand", "chain", "resid", "status", "ligand_atoms", "unique_name"]
     + [f"{t}_{side}" for t in TYPES for side in ("pdbrust", "plip", "both")]
     + [f"plip_{name}" for name in OTHER]
     + ["seconds_pdbrust", "seconds_plip", "note"]
@@ -96,20 +103,32 @@ def run_entry(job):
                 continue
             name, chain, resid = ligand.members[0]
             heavy = sum(1 for a in ligand.mol.atoms if a.atomicnum > 1)
-            if heavy < min_atoms or counts.get(name) != 1:
+            if heavy < min_atoms:
                 continue
             row = dict.fromkeys(COLUMNS, "")
             row.update(pdb_id=pdb_id, ligand=name, chain=chain, resid=resid, ligand_atoms=heavy)
+            row["unique_name"] = int(counts.get(name) == 1)
             start = time.perf_counter()
-            profile = structure.ligand_interactions(name)
-            row["seconds_pdbrust"] = f"{(time.perf_counter() - start) / 1:.4f}"
+            if PER_LIGAND:
+                profile = structure.ligand_interactions_at(chain, resid)
+            elif counts.get(name) == 1:
+                profile = structure.ligand_interactions(name)  # pdbrust before 0.8: by name only
+            else:
+                continue
+            row["seconds_pdbrust"] = f"{time.perf_counter() - start:.4f}"
             row["seconds_plip"] = f"{seconds_plip:.3f}"
-            if profile is None:
-                row.update(status="error", note="pdbrust returned no profile")
+            if profile is None or profile.ligand_name != name:
+                row.update(status="error", note="pdbrust found no such ligand")
                 rows.append(row)
                 continue
 
-            hbonds = site.hbonds_pdon + site.hbonds_ldon
+            def protein(found):
+                return [x for x in found if x.restype in AMINO_ACIDS]
+
+            def ours(found):
+                return [x for x in found if x.protein_resname in AMINO_ACIDS]
+
+            hbonds = protein(site.hbonds_pdon + site.hbonds_ldon)
             reference = {
                 "hbond_residues": {(h.reschain, h.resnr) for h in hbonds},
                 "hbond_pairs": {
@@ -117,21 +136,28 @@ def run_entry(job):
                     + ((names.get(h.d_orig_idx), names.get(h.a_orig_idx)) if h.protisdon else (names.get(h.a_orig_idx), names.get(h.d_orig_idx)))
                     for h in hbonds
                 },
-                "salt_residues": {(s.reschain, s.resnr) for s in site.saltbridge_lneg + site.saltbridge_pneg},
-                "hydrophobic_residues": {(h.reschain, h.resnr) for h in site.hydrophobic_contacts},
+                "salt_residues": {(s.reschain, s.resnr) for s in protein(site.saltbridge_lneg + site.saltbridge_pneg)},
+                "hydrophobic_residues": {(h.reschain, h.resnr) for h in protein(site.hydrophobic_contacts)},
+                "hydrophobic_pairs": {
+                    (h.reschain, h.resnr, names.get(h.bsatom_orig_idx), names.get(h.ligatom_orig_idx))
+                    for h in protein(site.hydrophobic_contacts)
+                },
+                "pi_stacking_residues": {(h.reschain, h.resnr) for h in protein(site.pistacking)},
+                "pi_cation_residues": {(h.reschain, h.resnr) for h in protein(site.pication_laro + site.pication_paro)},
             }
-            ours = {
-                "hbond_residues": {(h.protein_chain, h.protein_resid) for h in profile.hydrogen_bonds},
-                "hbond_pairs": {(h.protein_chain, h.protein_resid, h.protein_atom, h.ligand_atom) for h in profile.hydrogen_bonds},
-                "salt_residues": {(s.protein_chain, s.protein_resid) for s in profile.salt_bridges},
-                "hydrophobic_residues": {(h.protein_chain, h.protein_resid) for h in profile.hydrophobic_contacts},
+            found = {
+                "hbond_residues": {(h.protein_chain, h.protein_resid) for h in ours(profile.hydrogen_bonds)},
+                "hbond_pairs": {(h.protein_chain, h.protein_resid, h.protein_atom, h.ligand_atom) for h in ours(profile.hydrogen_bonds)},
+                "salt_residues": {(s.protein_chain, s.protein_resid) for s in ours(profile.salt_bridges)},
+                "hydrophobic_residues": {(h.protein_chain, h.protein_resid) for h in ours(profile.hydrophobic_contacts)},
+                "hydrophobic_pairs": {(h.protein_chain, h.protein_resid, h.protein_atom, h.ligand_atom) for h in ours(profile.hydrophobic_contacts)},
+                "pi_stacking_residues": {(h.protein_chain, h.protein_resid) for h in ours(getattr(profile, "pi_stackings", []))},
+                "pi_cation_residues": {(h.protein_chain, h.protein_resid) for h in ours(getattr(profile, "pi_cations", []))},
             }
             for kind in TYPES:
-                row[f"{kind}_pdbrust"] = len(ours[kind])
+                row[f"{kind}_pdbrust"] = len(found[kind])
                 row[f"{kind}_plip"] = len(reference[kind])
-                row[f"{kind}_both"] = len(ours[kind] & reference[kind])
-            row["plip_pi_stacking"] = len(site.pistacking)
-            row["plip_pi_cation"] = len(site.pication_laro) + len(site.pication_paro)
+                row[f"{kind}_both"] = len(found[kind] & reference[kind])
             row["plip_halogen"] = len(site.halogen_bonds)
             row["plip_water_bridges"] = len(site.water_bridges)
             row["plip_metal"] = len(site.metal_complexes)
@@ -144,8 +170,37 @@ def run_entry(job):
     return rows
 
 
+LABELS = {
+    "hbond_residues": "Hydrogen bonds (protein residues)",
+    "hbond_pairs": "Hydrogen bonds (atom pairs)",
+    "salt_residues": "Salt bridges (protein residues)",
+    "hydrophobic_residues": "Hydrophobic contacts (protein residues)",
+    "hydrophobic_pairs": "Hydrophobic contacts (atom pairs)",
+    "pi_stacking_residues": "Pi-stacking (protein residues)",
+    "pi_cation_residues": "Cation-pi (protein residues)",
+}
+
+
+def table(ok):
+    lines = [
+        "| Interaction | PLIP | pdbrust | Both | Recall | Precision | Ligands with the same set |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for kind in TYPES:
+        plip = sum(int(r[f"{kind}_plip"]) for r in ok)
+        ours = sum(int(r[f"{kind}_pdbrust"]) for r in ok)
+        both = sum(int(r[f"{kind}_both"]) for r in ok)
+        same = sum(r[f"{kind}_plip"] == r[f"{kind}_pdbrust"] == r[f"{kind}_both"] for r in ok)
+        lines.append(
+            f"| {LABELS[kind]} | {plip} | {ours} | {both} | {100 * both / max(plip, 1):.1f}% | "
+            f"{100 * both / max(ours, 1):.1f}% | {same} ({100 * same / max(len(ok), 1):.1f}%) |"
+        )
+    return lines
+
+
 def summarize(rows, info):
     ok = [r for r in rows if r["status"] == "ok"]
+    unique = [r for r in ok if str(r["unique_name"]) == "1"]
     lines = [
         f"# Protein-ligand interactions vs PLIP: {info['label']}",
         "",
@@ -155,27 +210,18 @@ def summarize(rows, info):
         "Generated by `validation/run_plip.py`; do not edit by hand.",
         "",
         "PLIP is the reference. Recall: share of PLIP's interactions that pdbrust reports. "
-        "Precision: share of pdbrust's that PLIP reports.",
+        "Precision: share of pdbrust's that PLIP reports. Interactions with the 20 standard amino acids are counted.",
         "",
-        "| Interaction | PLIP | pdbrust | Both | Recall | Precision | Ligands with the same set |",
-        "|---|---|---|---|---|---|---|",
+        *table(ok),
+        "",
+        f"The same for the {len(unique)} ligands whose residue name occurs once in their entry "
+        f"({len({r['pdb_id'] for r in unique})} entries), the set of the baseline before the rewrite:",
+        "",
+        *table(unique),
+        "",
+        "Interactions PLIP reports that pdbrust has no type for:",
+        "",
     ]
-    labels = {
-        "hbond_residues": "Hydrogen bonds (protein residues)",
-        "hbond_pairs": "Hydrogen bonds (atom pairs)",
-        "salt_residues": "Salt bridges (protein residues)",
-        "hydrophobic_residues": "Hydrophobic contacts (protein residues)",
-    }
-    for kind in TYPES:
-        plip = sum(int(r[f"{kind}_plip"]) for r in ok)
-        ours = sum(int(r[f"{kind}_pdbrust"]) for r in ok)
-        both = sum(int(r[f"{kind}_both"]) for r in ok)
-        same = sum(r[f"{kind}_plip"] == r[f"{kind}_pdbrust"] == r[f"{kind}_both"] for r in ok)
-        lines.append(
-            f"| {labels[kind]} | {plip} | {ours} | {both} | {100 * both / max(plip, 1):.1f}% | "
-            f"{100 * both / max(ours, 1):.1f}% | {same} ({100 * same / max(len(ok), 1):.1f}%) |"
-        )
-    lines += ["", "Interactions PLIP reports that pdbrust has no type for:", ""]
     for name in OTHER:
         total = sum(int(r[f"plip_{name}"]) for r in ok)
         ligands = sum(int(r[f"plip_{name}"]) > 0 for r in ok)
@@ -203,6 +249,7 @@ def main():
     parser.add_argument("--limit", type=int, help="use only the first N entries of the manifest")
     parser.add_argument("--min-atoms", type=int, default=6, help="smallest ligand, in non-hydrogen atoms")
     parser.add_argument("--max-atoms", type=int, default=30000, help="skip entries with more atoms than this")
+    parser.add_argument("--pdbrust-git", help="revision of the installed pdbrust, if it is not built from this checkout")
     args = parser.parse_args()
 
     with open(args.manifest) as handle:
@@ -228,7 +275,7 @@ def main():
     info = {
         "component": "plip",
         "label": args.label,
-        "pdbrust_git": git or "unknown",
+        "pdbrust_git": args.pdbrust_git or git or "unknown",
         "plip": version("plip"),
         "openbabel": version("openbabel-wheel"),
         "python": platform.python_version(),

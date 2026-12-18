@@ -33,7 +33,9 @@
 //! follows from the heavy atoms (N-H of amides, aromatic rings, the peptide
 //! backbone, NH2 of amides and guanidinium groups) it is computed. Where the
 //! hydrogen can rotate (hydroxyl groups, amines) the position best placed for
-//! the acceptor is assumed, so such hydrogen bonds are *possible* ones.
+//! the acceptor is assumed, so such hydrogen bonds are *possible* ones. A
+//! donor atom is given one hydrogen bond: to the acceptor its hydrogen points
+//! at best or, if the hydrogen can rotate, to the nearest acceptor.
 //!
 //! # Protonation
 //!
@@ -632,7 +634,7 @@ impl PdbStructure {
     /// `ligand_name` refers to the first residue of that name among the
     /// HETATM records; use [`ligand_interactions_at`](Self::ligand_interactions_at)
     /// for a particular copy, or [`all_ligand_interactions`](Self::all_ligand_interactions)
-    /// for every ligand. See the [module documentation](crate::descriptors) for the criteria
+    /// for every ligand. See the [module documentation](crate::descriptors::interactions) for the criteria
     /// and their limits.
     ///
     /// Returns `None` if there is no such ligand.

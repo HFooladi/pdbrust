@@ -258,6 +258,7 @@ Test files:
 - `tests/rcsb_tests.rs` - 28 tests (11 network tests ignored by default)
 - `tests/rcsb_async_tests.rs` - 24 tests (12 unit tests + 12 network tests ignored)
 - `tests/dssp_tests.rs` - 34 tests (secondary structure assignment)
+- `tests/interaction_tests.rs` - 24 tests (protein-ligand interactions)
 - `tests/ligand_quality_tests.rs` - 21 tests (PoseBusters-style pose validation)
 - `tests/dockq_tests.rs` - 21 tests (DockQ v2 interface quality assessment)
 
@@ -289,6 +290,7 @@ Test files:
 - `SecondaryStructure` (dssp): 9-state SS classification (H, G, I, P, E, B, T, S, C)
 - `ResidueSSAssignment` (dssp): Per-residue secondary structure assignment
 - `SecondaryStructureAssignment` (dssp): Complete SS assignment with statistics
+- `LigandInteractionProfile` (descriptors): Per-ligand hydrogen bonds, salt bridges, hydrophobic contacts, pi-stacking, cation-pi
 - `LigandPoseReport` (ligand-quality): PoseBusters-style ligand pose validation report
 - `AtomClash` (ligand-quality): Steric clash between protein and ligand atoms
 - `DockQResult` (dockq): Overall DockQ result with per-interface scores
@@ -489,6 +491,26 @@ for res in &ss.residue_assignments {
 - `S`: Bend (high backbone curvature)
 - `C`: Coil (none of the above)
 
+### Protein-Ligand Interactions (feature: descriptors)
+```rust
+// First ligand with this residue name; None if there is none
+if let Some(profile) = structure.ligand_interactions("MK1") {
+    for hb in &profile.hydrogen_bonds { /* protein_atom, ligand_atom, distance, angle, is_protein_donor */ }
+    for sb in &profile.salt_bridges { /* protein_atoms, ligand_atoms, distance (charge centres) */ }
+    for hc in &profile.hydrophobic_contacts { /* protein_atom, ligand_atom, distance */ }
+    for ps in &profile.pi_stackings { /* kind (Parallel | TShaped), distance, angle, offset */ }
+    for pc in &profile.pi_cations { /* protein_is_charged, charged_atoms, ring_atoms */ }
+}
+let one = structure.ligand_interactions_at("B", 902, None); // one copy, by position
+let all = structure.all_ligand_interactions();              // one profile per ligand residue
+let site = structure.binding_site("MK1", 5.0);              // residues within 5 Å
+```
+
+- Criteria are PLIP's (H-bond 4.1 Å and >100° at the hydrogen, salt bridge 5.5 Å between charge centres, hydrophobic 4.0 Å, pi-stacking 5.5 Å, cation-pi 6.0 Å). Details and limits: rustdoc of `pdbrust::descriptors::interactions`.
+- Amino acids are typed from tables; ligands from elements and geometry (no CONECT, no hydrogens from the file, no protonation-state prediction).
+- Not reported: water bridges, halogen bonds, metal coordination.
+- Compared with PLIP in `validation/run_plip.py`; accepted differences in `validation/known_differences.md`.
+
 ### Ligand Pose Quality (feature: ligand-quality)
 ```rust
 use pdbrust::PdbStructure;
@@ -622,7 +644,7 @@ The `pdbrust-python/examples/` directory contains Python examples:
 | `b_factor_analysis.py` | B-factor statistics, flexible/rigid residues, normalization |
 | `alphafold_analysis.py` | AlphaFold pLDDT confidence scores, disordered regions |
 | `ramachandran_analysis.py` | Phi/Psi dihedrals, Ramachandran validation, H-bond network |
-| `ligand_interactions.py` | Protein-ligand binding sites, H-bonds, salt bridges |
+| `ligand_interactions.py` | Protein-ligand binding sites, H-bonds, salt bridges, pi interactions |
 | `quality_and_summary.py` | Quality reports, structure summaries, CSV export |
 | `batch_processing.py` | Process multiple files, quality filtering, dataset statistics |
 | `advanced_filtering.py` | Method chaining, normalization, centering, translation |

@@ -282,6 +282,16 @@ impl<'a> Site<'a> {
     fn bond_length(&self, i: usize, j: usize) -> f64 {
         distance(self.position[i], self.position[j])
     }
+    /// Whether the bond is clearly shorter than a single bond between the two elements.
+    fn is_shorter_than_single(&self, i: usize, j: usize) -> bool {
+        match (
+            covalent_radius(&self.element[i]),
+            covalent_radius(&self.element[j]),
+        ) {
+            (Some(a), Some(b)) => self.bond_length(i, j) < a + b - 0.07,
+            _ => false,
+        }
+    }
     /// An oxygen or sulfur with a single bond partner (carbonyl, hydroxyl, oxo).
     fn is_terminal_chalcogen(&self, i: usize) -> bool {
         (self.is(i, "O") || self.is(i, "S")) && self.degree(i) == 1
@@ -340,21 +350,18 @@ impl<'a> Site<'a> {
                     sub(self.position[bonds[0]], self.position[i]),
                     sub(self.position[bonds[1]], self.position[i]),
                 );
+                // A wide angle alone is not enough (old structures have distorted
+                // CH2 groups): an sp2 atom also has a bond shorter than a single bond.
+                let short = bonds.iter().any(|&n| self.is_shorter_than_single(i, n));
                 if a > 155.0 {
                     1
-                } else if a > 115.5 {
+                } else if a > 115.5 && short {
                     2
                 } else {
                     3
                 }
             }
-            3 => {
-                if self.is_planar(i) {
-                    2
-                } else {
-                    3
-                }
-            }
+            3 if self.is_planar(i) => 2,
             _ => 3,
         }
     }
@@ -501,10 +508,11 @@ impl Typing {
     }
     fn charged(
         site: &Site,
-        atoms: Vec<usize>,
+        mut atoms: Vec<usize>,
         center: Option<V3>,
         tertiary_amine: bool,
     ) -> ChargedGroup {
+        atoms.sort_unstable(); // file order
         let center = center.unwrap_or_else(|| centroid(atoms.iter().map(|&a| site.position[a])));
         ChargedGroup {
             atoms,
@@ -623,15 +631,13 @@ impl Site<'_> {
                             .push(Typing::charged(self, atoms, center, false));
                     }
                 }
-                "P" => {
-                    if degree > 0 && count("O") == degree {
-                        let mut atoms = vec![a];
-                        atoms.extend(bonds.iter().copied());
-                        let center = Some(self.position[a]);
-                        typing
-                            .negative
-                            .push(Typing::charged(self, atoms, center, false));
-                    }
+                "P" if degree > 0 && count("O") == degree => {
+                    let mut atoms = vec![a];
+                    atoms.extend(bonds.iter().copied());
+                    let center = Some(self.position[a]);
+                    typing
+                        .negative
+                        .push(Typing::charged(self, atoms, center, false));
                 }
                 _ => {}
             }
@@ -935,5 +941,205 @@ fn side_chain_donors(residue: &str) -> &'static [(&'static str, DonorKind)] {
         "TYR" => &[("OH", Rotatable)],
         "TRP" => &[("NE1", Planar)],
         _ => &[],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse_pdb_string;
+
+    /// A ligand built from (atom name, element, position).
+    fn ligand(atoms: &[(&str, &str, [f64; 3])]) -> PdbStructure {
+        let mut text = String::new();
+        for (serial, (name, element, p)) in atoms.iter().enumerate() {
+            text.push_str(&format!(
+                "HETATM{:5} {name:<4} LIG A   1    {:8.3}{:8.3}{:8.3}  1.00 20.00          {element:>2}\n",
+                serial + 1,
+                p[0],
+                p[1],
+                p[2]
+            ));
+        }
+        parse_pdb_string(&text).unwrap()
+    }
+
+    /// Names of the atoms in each role: (hydrophobic, acceptors, donors, positive, negative), and the ring count.
+    fn roles(structure: &PdbStructure) -> ([Vec<String>; 5], usize) {
+        let site = Site::new(structure, |a| a.is_hetatm && a.residue_name == "LIG").unwrap();
+        let typing = site.ligand_typing();
+        let names = |atoms: Vec<usize>| {
+            let mut names: Vec<String> = atoms
+                .iter()
+                .map(|&i| site.atoms[i].name.trim().to_string())
+                .collect();
+            names.sort();
+            names
+        };
+        (
+            [
+                names(typing.hydrophobic.clone()),
+                names(typing.acceptors.clone()),
+                names(typing.donors.iter().map(|d| d.atom).collect()),
+                names(
+                    typing
+                        .positive
+                        .iter()
+                        .flat_map(|g| g.atoms.clone())
+                        .collect(),
+                ),
+                names(
+                    typing
+                        .negative
+                        .iter()
+                        .flat_map(|g| g.atoms.clone())
+                        .collect(),
+                ),
+            ],
+            typing.rings.len(),
+        )
+    }
+
+    fn polygon(n: usize, radius: f64, pucker: f64) -> Vec<[f64; 3]> {
+        (0..n)
+            .map(|k| {
+                let angle = k as f64 * 2.0 * std::f64::consts::PI / n as f64;
+                let z = if k % 2 == 0 { pucker } else { -pucker };
+                [radius * angle.cos(), radius * angle.sin(), z]
+            })
+            .collect()
+    }
+
+    fn ring_of<'a>(
+        names: &[&'a str],
+        elements: &[&'a str],
+        at: Vec<[f64; 3]>,
+    ) -> Vec<(&'a str, &'a str, [f64; 3])> {
+        names
+            .iter()
+            .zip(elements)
+            .zip(at)
+            .map(|((n, e), p)| (*n, *e, p))
+            .collect()
+    }
+
+    #[test]
+    fn an_aliphatic_amine_is_a_charged_donor_and_acceptor() {
+        let (roles, rings) = roles(&ligand(&[
+            ("C1", "C", [0.0, 0.0, 0.0]),
+            ("C2", "C", [1.53, 0.0, 0.0]),
+            ("N", "N", [2.04, 1.38, 0.0]),
+        ]));
+        let [hydrophobic, acceptors, donors, positive, negative] = roles;
+        assert_eq!(hydrophobic, ["C1"]); // C2 is bonded to nitrogen
+        assert_eq!(
+            (acceptors, donors, positive),
+            (
+                vec!["N".to_string()],
+                vec!["N".to_string()],
+                vec!["N".to_string()]
+            )
+        );
+        assert!(negative.is_empty());
+        assert_eq!(rings, 0);
+    }
+
+    #[test]
+    fn an_amide_donates_from_nitrogen_and_accepts_at_oxygen_without_charge() {
+        let (roles, _) = roles(&ligand(&[
+            ("CH3", "C", [-1.52, 0.0, 0.0]),
+            ("C", "C", [0.0, 0.0, 0.0]),
+            ("O", "O", [0.62, 1.06, 0.0]),
+            ("N", "N", [0.67, -1.15, 0.0]),
+        ]));
+        let [_, acceptors, donors, positive, negative] = roles;
+        assert_eq!(acceptors, ["O"]);
+        assert_eq!(donors, ["N"]);
+        assert!(positive.is_empty() && negative.is_empty());
+    }
+
+    #[test]
+    fn a_phosphate_is_negative_and_its_oxygens_accept_only() {
+        let (roles, _) = roles(&ligand(&[
+            ("P", "P", [0.0, 0.0, 0.0]),
+            ("O1", "O", [1.5, 0.0, 0.0]),
+            ("O2", "O", [-0.5, 1.41, 0.0]),
+            ("O3", "O", [-0.5, -0.71, 1.22]),
+            ("O4", "O", [-0.5, -0.71, -1.22]),
+            ("C", "C", [-1.5, -1.71, -1.42]),
+        ]));
+        let [hydrophobic, acceptors, donors, positive, negative] = roles;
+        assert_eq!(acceptors, ["O1", "O2", "O3", "O4"]);
+        assert!(donors.is_empty() && positive.is_empty() && hydrophobic.is_empty());
+        assert_eq!(negative, ["O1", "O2", "O3", "O4", "P"]);
+    }
+
+    #[test]
+    fn flat_rings_are_aromatic_and_a_chair_is_not() {
+        let carbons = ["C1", "C2", "C3", "C4", "C5", "C6"];
+        let (flat, rings) = roles(&ligand(&ring_of(
+            &carbons,
+            &["C"; 6],
+            polygon(6, 1.39, 0.0),
+        )));
+        assert_eq!(rings, 1);
+        assert_eq!(flat[0].len(), 6);
+        let (chair, rings) = roles(&ligand(&ring_of(
+            &carbons,
+            &["C"; 6],
+            polygon(6, 1.45, 0.25),
+        )));
+        assert_eq!(rings, 0);
+        assert_eq!(chair[0].len(), 6);
+    }
+
+    #[test]
+    fn ring_nitrogens_accept_in_pyridine_and_donate_in_pyrrole() {
+        let pyridine = ring_of(
+            &["N1", "C2", "C3", "C4", "C5", "C6"],
+            &["N", "C", "C", "C", "C", "C"],
+            polygon(6, 1.39, 0.0),
+        );
+        let ([_, acceptors, donors, positive, _], rings) = roles(&ligand(&pyridine));
+        assert_eq!(
+            (acceptors, donors.len(), positive.len(), rings),
+            (vec!["N1".to_string()], 0, 0, 1)
+        );
+
+        let pyrrole = ring_of(
+            &["N1", "C2", "C3", "C4", "C5"],
+            &["N", "C", "C", "C", "C"],
+            polygon(5, 1.17, 0.0),
+        );
+        let ([_, acceptors, donors, _, _], rings) = roles(&ligand(&pyrrole));
+        assert_eq!(
+            (acceptors.len(), donors, rings),
+            (0, vec!["N1".to_string()], 1)
+        );
+    }
+
+    #[test]
+    fn a_nitrogen_bound_to_a_metal_neither_donates_nor_accepts() {
+        let mut atoms = ring_of(
+            &["N1", "C2", "C3", "C4", "C5"],
+            &["N", "C", "C", "C", "C"],
+            polygon(5, 1.17, 0.0),
+        );
+        atoms.push(("FE", "FE", [3.2, 0.0, 0.0]));
+        let ([_, acceptors, donors, _, _], _) = roles(&ligand(&atoms));
+        assert!(acceptors.is_empty() && donors.is_empty());
+    }
+
+    #[test]
+    fn elements_are_read_from_the_name_when_the_column_is_empty() {
+        let mut structure = ligand(&[
+            ("CL1", "", [0.0; 3]),
+            ("CA", "", [5.0, 0.0, 0.0]),
+            ("1HB", "", [9.0, 0.0, 0.0]),
+        ]);
+        let elements: Vec<String> = structure.atoms.iter().map(element_of).collect();
+        assert_eq!(elements, ["CL", "C", "H"]);
+        structure.atoms[0].is_hetatm = false;
+        assert_eq!(element_of(&structure.atoms[0]), "C");
     }
 }
