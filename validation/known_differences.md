@@ -158,10 +158,22 @@ correct). After the change (`results/fix-analyses-primary-conformer`) the result
 and every analysis. Against mkdssp, 5 entries gain 10 residues of agreement and none loses any; the DockQ and
 lDDT comparisons give identical files.
 
+Residue-level descriptors (`results/before-descriptors-primary-conformer` → `results/fix-descriptors-primary-conformer`,
+run with `--only-descriptors`): before, the residue count differed from the number of distinct residues with a CA
+atom in 414 of 533 entries, and composition, radius of gyration, largest CA distance, compactness, density and
+mean CA B-factor differed in the same 414; the per-residue B-factor profile differed in 514. After, all agree in
+all 533. Ten of the profile differences were not about alternate locations: residues that share a number
+(insertion codes) were returned in an arbitrary order; they now keep file order.
+
+### Open
+
+- A calcium ion has the atom name `CA`, so the CA-based descriptors count it as a residue: 561 ions in 92 of the
+  1,909 PDB files of `parser_v1`.
+
 ### Not compared
 
-- Descriptors other than `phi_psi_angles()` and `mainchain_hbonds()` (composition, radius of gyration, B-factor
-  statistics, interactions) still see every alternate location.
+- Per-atom B-factor statistics, the all-atom distance matrix and the interaction descriptors still see every
+  alternate location. The first two are per-atom by design; interactions are due to be rewritten.
 - Ligand checks were run for at most two ligand types per entry, because the check takes 8 to 13 s on entries of
   2,000 to 4,000 atoms.
 - Multi-model entries and mmCIF files.

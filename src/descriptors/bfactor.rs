@@ -74,7 +74,8 @@ impl PdbStructure {
     /// println!("Mean CA B-factor: {:.2} Å²", mean_ca_b);
     /// ```
     pub fn b_factor_mean_ca(&self) -> f64 {
-        let ca_bfactors: Vec<f64> = self
+        let structure = self.primary_conformer_cow();
+        let ca_bfactors: Vec<f64> = structure
             .atoms
             .iter()
             .filter(|a| a.name.trim() == "CA")
@@ -160,6 +161,9 @@ impl PdbStructure {
     /// # Returns
     ///
     /// A vector of `ResidueBFactor` structs, sorted by chain_id and residue_seq.
+    /// Residues that share a number (insertion codes) keep their order in the file.
+    /// Where there are alternate locations, only the primary conformer is counted
+    /// (see [`PdbStructure::primary_conformer`]).
     ///
     /// # Examples
     ///
@@ -176,47 +180,47 @@ impl PdbStructure {
     /// }
     /// ```
     pub fn b_factor_profile(&self) -> Vec<ResidueBFactor> {
-        // Group atoms by residue
-        let mut residue_map: HashMap<(String, i32, Option<char>), Vec<f64>> = HashMap::new();
-        let mut residue_names: HashMap<(String, i32, Option<char>), String> = HashMap::new();
+        let structure = self.primary_conformer_cow();
+        // Group atoms by residue, in the order the residues appear in the file
+        type Key = (String, i32, Option<char>);
+        let mut index: HashMap<Key, usize> = HashMap::new();
+        let mut residues: Vec<(Key, String, Vec<f64>)> = Vec::new();
 
-        for atom in &self.atoms {
+        for atom in &structure.atoms {
             let key = (atom.chain_id.clone(), atom.residue_seq, atom.ins_code);
-            residue_map
-                .entry(key.clone())
-                .or_default()
-                .push(atom.temp_factor);
-            residue_names
-                .entry(key)
-                .or_insert_with(|| atom.residue_name.clone());
+            let slot = *index.entry(key.clone()).or_insert_with(|| {
+                residues.push((key, atom.residue_name.clone(), Vec::new()));
+                residues.len() - 1
+            });
+            residues[slot].2.push(atom.temp_factor);
         }
 
         // Compute statistics for each residue
-        let mut profile: Vec<ResidueBFactor> = residue_map
+        let mut profile: Vec<ResidueBFactor> = residues
             .into_iter()
-            .map(|((chain_id, residue_seq, ins_code), bfactors)| {
-                let n = bfactors.len();
-                let sum: f64 = bfactors.iter().sum();
-                let min = bfactors.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = bfactors.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            .map(
+                |((chain_id, residue_seq, ins_code), residue_name, bfactors)| {
+                    let n = bfactors.len();
+                    let sum: f64 = bfactors.iter().sum();
+                    let min = bfactors.iter().cloned().fold(f64::INFINITY, f64::min);
+                    let max = bfactors.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
 
-                ResidueBFactor {
-                    chain_id: chain_id.clone(),
-                    residue_seq,
-                    ins_code,
-                    residue_name: residue_names
-                        .get(&(chain_id, residue_seq, ins_code))
-                        .cloned()
-                        .unwrap_or_default(),
-                    b_factor_mean: sum / n as f64,
-                    b_factor_min: min,
-                    b_factor_max: max,
-                    atom_count: n,
-                }
-            })
+                    ResidueBFactor {
+                        chain_id,
+                        residue_seq,
+                        ins_code,
+                        residue_name,
+                        b_factor_mean: sum / n as f64,
+                        b_factor_min: min,
+                        b_factor_max: max,
+                        atom_count: n,
+                    }
+                },
+            )
             .collect();
 
-        // Sort by chain_id, then by residue_seq
+        // Sort by chain_id, then by residue_seq. The sort is stable, so residues
+        // that share a number (insertion codes) stay in file order.
         profile.sort_by(|a, b| {
             a.chain_id
                 .cmp(&b.chain_id)
@@ -431,6 +435,41 @@ mod tests {
             create_atom(6, " CG1", "VAL", "A", 3, 50.0),
         ];
         structure
+    }
+
+    #[test]
+    fn test_b_factor_profile_keeps_file_order_for_insertion_codes() {
+        // Thrombin numbering: 60, 60A, 60B ... 60I follow each other in the file.
+        let codes = [
+            None,
+            Some('A'),
+            Some('B'),
+            Some('C'),
+            Some('D'),
+            Some('E'),
+            Some('F'),
+            Some('G'),
+            Some('H'),
+            Some('I'),
+        ];
+        let mut structure = PdbStructure::new();
+        for (i, code) in codes.iter().enumerate() {
+            let mut atom = create_atom(i as i32 + 1, " CA ", "ALA", "H", 60, i as f64);
+            atom.ins_code = *code;
+            structure.atoms.push(atom);
+        }
+        structure
+            .atoms
+            .push(create_atom(11, " CA ", "ALA", "H", 59, 99.0));
+
+        let profile = structure.b_factor_profile();
+        let order: Vec<_> = profile
+            .iter()
+            .map(|r| (r.residue_seq, r.ins_code))
+            .collect();
+        let mut expected = vec![(59, None)];
+        expected.extend(codes.iter().map(|c| (60, *c)));
+        assert_eq!(order, expected);
     }
 
     #[test]

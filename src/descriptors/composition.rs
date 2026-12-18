@@ -80,11 +80,12 @@ impl PdbStructure {
     /// }
     /// ```
     pub fn aa_composition(&self) -> HashMap<String, f64> {
+        let structure = self.primary_conformer_cow();
         let mut counts: HashMap<String, usize> = HashMap::new();
         let mut total = 0usize;
 
         // Count residues based on CA atoms
-        for atom in &self.atoms {
+        for atom in &structure.atoms {
             if atom.name.trim() == "CA" {
                 *counts.entry(atom.residue_name.clone()).or_insert(0) += 1;
                 total += 1;
@@ -214,7 +215,9 @@ impl PdbStructure {
     ///
     /// The number of Cα atoms (equivalent to residue count for complete structures).
     pub fn count_ca_residues(&self) -> usize {
-        self.atoms
+        let structure = self.primary_conformer_cow();
+        structure
+            .atoms
             .iter()
             .filter(|atom| atom.name.trim() == "CA")
             .count()
@@ -243,10 +246,11 @@ impl PdbStructure {
     /// }
     /// ```
     pub fn missing_residue_ratio(&self) -> f64 {
+        let structure = self.primary_conformer_cow();
         // Get all CA atoms and their residue numbers per chain
         let mut chain_residues: HashMap<String, Vec<i32>> = HashMap::new();
 
-        for atom in &self.atoms {
+        for atom in &structure.atoms {
             if atom.name.trim() == "CA" {
                 chain_residues
                     .entry(atom.chain_id.clone())

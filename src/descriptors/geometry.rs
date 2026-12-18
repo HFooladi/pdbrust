@@ -36,7 +36,8 @@ impl PdbStructure {
     /// println!("Radius of gyration: {:.2} Å", rg);
     /// ```
     pub fn radius_of_gyration(&self) -> f64 {
-        let ca_coords: Vec<(f64, f64, f64)> = self
+        let structure = self.primary_conformer_cow();
+        let ca_coords: Vec<(f64, f64, f64)> = structure
             .atoms
             .iter()
             .filter(|atom| atom.name.trim() == "CA")
@@ -89,7 +90,8 @@ impl PdbStructure {
     /// println!("Maximum extent: {:.2} Å", max_dist);
     /// ```
     pub fn max_ca_distance(&self) -> f64 {
-        let ca_coords: Vec<(f64, f64, f64)> = self
+        let structure = self.primary_conformer_cow();
+        let ca_coords: Vec<(f64, f64, f64)> = structure
             .atoms
             .iter()
             .filter(|atom| atom.name.trim() == "CA")
@@ -141,8 +143,9 @@ impl PdbStructure {
     /// assignment. It's useful for rapid screening but not for detailed
     /// structural analysis.
     pub fn secondary_structure_ratio(&self) -> f64 {
+        let structure = self.primary_conformer_cow();
         // Get CA atoms sorted by chain and residue number
-        let mut ca_atoms: Vec<_> = self
+        let mut ca_atoms: Vec<_> = structure
             .atoms
             .iter()
             .filter(|atom| atom.name.trim() == "CA")
@@ -250,7 +253,8 @@ impl PdbStructure {
     /// println!("Cα density: {:.4} atoms/Å³", density);
     /// ```
     pub fn ca_density(&self) -> f64 {
-        let ca_coords: Vec<(f64, f64, f64)> = self
+        let structure = self.primary_conformer_cow();
+        let ca_coords: Vec<(f64, f64, f64)> = structure
             .atoms
             .iter()
             .filter(|atom| atom.name.trim() == "CA")
@@ -290,7 +294,8 @@ impl PdbStructure {
     /// A tuple of ((x_min, x_max), (y_min, y_max), (z_min, z_max)).
     /// Returns ((0,0), (0,0), (0,0)) for empty structures.
     pub fn ca_bounding_box(&self) -> ((f64, f64), (f64, f64), (f64, f64)) {
-        let ca_coords: Vec<(f64, f64, f64)> = self
+        let structure = self.primary_conformer_cow();
+        let ca_coords: Vec<(f64, f64, f64)> = structure
             .atoms
             .iter()
             .filter(|atom| atom.name.trim() == "CA")
@@ -339,20 +344,22 @@ impl PdbStructure {
     /// println!("Mean B-factor: {:.2} Å²", descriptors.b_factor_mean);
     /// ```
     pub fn structure_descriptors(&self) -> StructureDescriptors {
+        // Chosen once here, so the calls below do not each choose it again.
+        let structure = self.primary_conformer_cow();
         StructureDescriptors {
-            num_residues: self.count_ca_residues(),
+            num_residues: structure.count_ca_residues(),
             num_atoms: self.get_num_atoms(),
-            aa_composition: self.aa_composition(),
-            glycine_ratio: self.glycine_ratio(),
-            hydrophobic_ratio: self.hydrophobic_ratio(),
-            radius_of_gyration: self.radius_of_gyration(),
-            max_ca_distance: self.max_ca_distance(),
-            missing_residue_ratio: self.missing_residue_ratio(),
-            secondary_structure_ratio: self.secondary_structure_ratio(),
-            compactness_index: self.compactness_index(),
-            ca_density: self.ca_density(),
+            aa_composition: structure.aa_composition(),
+            glycine_ratio: structure.glycine_ratio(),
+            hydrophobic_ratio: structure.hydrophobic_ratio(),
+            radius_of_gyration: structure.radius_of_gyration(),
+            max_ca_distance: structure.max_ca_distance(),
+            missing_residue_ratio: structure.missing_residue_ratio(),
+            secondary_structure_ratio: structure.secondary_structure_ratio(),
+            compactness_index: structure.compactness_index(),
+            ca_density: structure.ca_density(),
             b_factor_mean: self.b_factor_mean(),
-            b_factor_mean_ca: self.b_factor_mean_ca(),
+            b_factor_mean_ca: structure.b_factor_mean_ca(),
             b_factor_min: self.b_factor_min(),
             b_factor_max: self.b_factor_max(),
             b_factor_std: self.b_factor_std(),

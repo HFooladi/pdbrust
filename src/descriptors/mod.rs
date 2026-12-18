@@ -9,6 +9,15 @@
 //! - **Secondary structure**: Heuristic estimation based on Cα distances
 //! - **B-factor analysis**: Temperature factor statistics and flexibility identification
 //!
+//! # Alternate locations
+//!
+//! Descriptors that describe residues (composition, residue count, radius of
+//! gyration, Cα distances and matrices, the per-residue B-factor profile, backbone
+//! angles and hydrogen bonds) use the primary conformer, so each residue counts
+//! once; see [`PdbStructure::primary_conformer`](crate::PdbStructure::primary_conformer).
+//! Per-atom results (`b_factor_mean()`, `normalize_b_factors()`,
+//! `distance_matrix()` and the like) cover every atom in the file.
+//!
 //! # Examples
 //!
 //! ```ignore
