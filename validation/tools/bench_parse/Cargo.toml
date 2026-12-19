@@ -1,0 +1,17 @@
+[package]
+name = "bench_parse"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Used only by validation/run_benchmark.py: times how long pdbrust and pdbtbx
+# take to read a structure file, in the same process layout for both.
+
+[dependencies]
+pdbrust = { path = "../../..", default-features = false }
+pdbtbx = "=0.12.0"
+
+[profile.release]
+opt-level = 3
+
+[workspace]

@@ -19,8 +19,7 @@ abstract: >-
   It provides comprehensive support for molecular structure
   data with robust error handling, structural analysis,
   quality assessment, and RCSB PDB integration. Also
-  available as a Python package with 40-260x speedups over
-  pure Python implementations.
+  available as a Python package.
 keywords:
   - bioinformatics
   - protein

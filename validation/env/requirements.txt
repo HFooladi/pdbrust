@@ -1,4 +1,7 @@
 gemmi==0.7.5
+# Compared for speed only (run_benchmark.py)
+biotite==1.6.0
+biopython==1.89
 DockQ==2.1.3
 posebusters==0.6.5
 rdkit==2026.9.3
