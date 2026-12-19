@@ -236,14 +236,13 @@
 //!
 //! ## Performance
 //!
-//! PDBRust is designed for high performance. Benchmarks against the Python
-//! `libraryPDB` library show 40-260x speedups for common operations:
-//!
-//! | Operation | Python | Rust | Speedup |
-//! |-----------|--------|------|---------|
-//! | Parse PDB file | 15ms | 0.36ms | 42x |
-//! | Remove ligands | 8ms | 0.03ms | 267x |
-//! | Radius of gyration | 2ms | 0.05ms | 40x |
+//! Reading a file on one CPU core, pdbrust takes about 1.5 to 1.7 times as long
+//! as gemmi for PDB files and 1.3 to 2.2 times as long for mmCIF. It reads PDB
+//! files 3 to 4 times faster than pdbtbx, 8 to 9 times faster than Biotite and
+//! 12 to 19 times faster than Biopython; for mmCIF it is level with pdbtbx, 2.5
+//! to 3.3 times faster than Biotite and about 10 times faster than Biopython.
+//! The measurements are in `validation/results/` of the repository
+//! (`validation/run_benchmark.py`).
 //!
 //! ## Error Handling
 //!

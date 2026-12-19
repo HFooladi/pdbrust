@@ -11,7 +11,7 @@ PDBRust is a Rust library for parsing and analyzing Protein Data Bank (PDB) and 
 - **Dual Format Support**: Supports both PDB (legacy text format) and mmCIF (modern dictionary format) with automatic format detection
 - **Unified Data Model**: Both formats convert to a common `PdbStructure` representation
 - **Feature-Gated Modules**: Optional functionality behind feature flags for minimal compile times
-- **High Performance**: 40-260x faster than equivalent Python implementations
+- **Performance**: measured against gemmi, pdbtbx, Biotite and Biopython in `validation/run_benchmark.py` (slower than gemmi, faster than the others or level)
 
 ### Module Structure
 
@@ -159,11 +159,12 @@ gh run rerun <run_id> --failed
 
 ### Benchmarking
 ```bash
-# Run Rust benchmark
-cargo run --release --features "filter,descriptors" --example rust_benchmark
+# Parsing speed against gemmi, pdbtbx, Biotite and Biopython (see validation/README.md)
+(cd validation/tools/bench_parse && cargo build --release)
+validation/.venv/bin/python validation/run_benchmark.py --label <label>
 
-# Run Python comparison benchmark
-python3 benchmarks/python_benchmark.py
+# Criterion benchmarks of pdbrust alone
+cargo bench
 ```
 
 ## Git Workflow (Gitflow)
@@ -707,16 +708,12 @@ cargo run --example read_pdb -- examples/pdb_files/1UBQ.pdb
 
 ## Performance Notes
 
-Rust vs Python benchmarks show:
-- Parsing: 2-3x faster
-- In-memory operations: 40-270x faster
-- O(n²) operations (max_ca_distance): 260x faster
+Reading one file on one core (`validation/run_benchmark.py`, results in `validation/results/<label>/benchmark_parse_summary.md`):
+- PDB format: gemmi is 1.5-1.7x faster than pdbrust; pdbrust is 3-4x faster than pdbtbx, 8-9x faster than Biotite, 12-19x faster than Biopython
+- mmCIF: gemmi is 1.3-2.2x faster; pdbrust is level with pdbtbx, 2.5-3.3x faster than Biotite, about 10x faster than Biopython
+- mmCIF is about 6x slower per atom than PDB in pdbrust and takes more memory than gemmi (500 MB vs 358 MB for 237,685 atoms); not yet investigated
 
-The speedup comes from:
-1. Parse once, reuse structure (Python re-parses each call)
-2. Zero-cost abstractions
-3. No GIL
-4. CPU cache locality
+Do not quote speed numbers that are not in `validation/results/`.
 
 ### Full PDB Archive Validation
 

@@ -1,8 +1,7 @@
 """
 PDBRust: High-performance PDB/mmCIF parsing and analysis library.
 
-This package provides Python bindings for the PDBRust Rust library,
-offering 40-260x speedups over pure Python alternatives.
+This package provides Python bindings for the PDBRust Rust library.
 
 Basic usage:
     >>> import pdbrust

@@ -1,4 +1,5 @@
-//! Rust benchmark to compare with Python libraryPDB.
+//! Times pdbrust's own operations. For a comparison with other libraries see
+//! `validation/run_benchmark.py`.
 //!
 //! Run with: cargo run --release --features "filter,descriptors,quality,summary" --example rust_benchmark
 

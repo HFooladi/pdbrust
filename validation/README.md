@@ -20,6 +20,7 @@ README, the documentation or a publication should come from a file under `result
 | DockQ | DockQ v2 | `run_dockq.py` | available |
 | Ligand pose checks | PoseBusters | `run_posebusters.py` | available |
 | Protein-ligand interactions | PLIP | `run_plip.py` | available |
+| Speed of reading files | gemmi, pdbtbx, Biotite, Biopython | `run_benchmark.py` (needs `tools/bench_parse`) | available |
 
 ## Running the parser comparison
 
@@ -120,3 +121,17 @@ author identifiers (what gemmi and the PDB format use) and the label identifiers
 
 Not compared yet: the ATOM/HETATM flag, metadata (title, resolution, cell), connectivity and secondary-structure
 records.
+
+## Running the parsing benchmark
+
+Times reading the same PDB and mmCIF files with pdbrust (Rust and Python), pdbtbx, gemmi, Biotite and Biopython:
+one process per library and file, pinned to one core, at least 10 repetitions and 3 seconds, median reported.
+What each library is asked to do is listed at the top of the script. About 5 minutes.
+
+```bash
+(cd validation/tools/bench_parse && cargo build --release)     # times pdbrust and pdbtbx from Rust
+validation/.venv/bin/python validation/run_benchmark.py --label <label>
+```
+
+Run it on an otherwise idle machine; `--core` chooses the core. The results name the CPU, and times from
+different machines should not be compared with each other.

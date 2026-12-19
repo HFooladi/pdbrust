@@ -1,0 +1,18 @@
+{
+  "component": "benchmark_parse",
+  "label": "main-a6589c6",
+  "pdbrust_git": "a6589c6",
+  "pdbtbx": "0.12.0",
+  "gemmi": "0.7.5",
+  "biotite": "1.6.0",
+  "biopython": "1.89",
+  "numpy": "1.26.4",
+  "python": "3.11.14",
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "cpu": "AMD EPYC 7713 64-Core Processor",
+  "kernel": "5.14.0-687.54.1.el9_8.x86_64",
+  "core": 2,
+  "repetitions": 10,
+  "seconds": 3.0,
+  "date": "2026-12-19"
+}
