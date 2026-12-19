@@ -343,18 +343,18 @@ Time to read one uncompressed file on one CPU core (median, milliseconds; AMD EP
 
 | Library | PDB, 4HHB (4,779 atoms) | PDB, 1AON (58,870 atoms) | mmCIF, 4HHB | mmCIF, 1AON | mmCIF, 4V6X (237,685 atoms) |
 |---|---|---|---|---|---|
-| gemmi 0.7.5 (C++, from Python) | 1.38 | 16.1 | 9.95 | 71.7 | 322 |
-| **pdbrust** (Rust or Python) | 2.32 | 26.3 | 14.6 | 158 | 699 |
-| pdbtbx 0.12.0 (Rust) | 8.4 | 100 | 15.5 | 146 | 671 |
-| Biotite 1.6.0 | 20.8 | 250 | 36.8 | 463 | 2301 |
-| Biopython 1.89 | 27.4 | 487 | 152 | 1568 | 7494 |
+| **pdbrust** (Rust or Python) | 2.16 | 24.5 | 6.01 | 49.6 | 216 |
+| gemmi 0.7.5 (C++, from Python) | 1.38 | 15.0 | 8.61 | 73.0 | 330 |
+| pdbtbx 0.12.0 (Rust) | 8.04 | 94.9 | 15.6 | 146 | 665 |
+| Biotite 1.6.0 | 20.4 | 249 | 36.3 | 481 | 2265 |
+| Biopython 1.89 | 31.1 | 476 | 150 | 1564 | 7379 |
 
-gemmi is the fastest: pdbrust takes about 1.5 to 1.7 times as long for PDB files and 1.3 to 2.2 times as long for mmCIF.
-pdbrust reads PDB files 3 to 4 times faster than pdbtbx, 8 to 9 times faster than Biotite and 12 to 19 times faster than
-Biopython; for mmCIF it is level with pdbtbx, 2.5 to 3.3 times faster than Biotite and about 10 times faster than
-Biopython. The Python package is as fast as the Rust library.
+For PDB files gemmi is the fastest: pdbrust takes about 1.4 to 1.6 times as long, and is 3 to 4 times faster than
+pdbtbx, 8 to 10 times faster than Biotite and 14 to 19 times faster than Biopython. For mmCIF files pdbrust is the
+fastest: about 1.5 times faster than gemmi, 2 to 3 times faster than pdbtbx, 6 to 10 times faster than Biotite and 19
+to 34 times faster than Biopython. The Python package is as fast as the Rust library.
 
-Method, every repetition and the memory use are in [`validation/results/main-a6589c6/benchmark_parse_summary.md`](https://github.com/HFooladi/pdbrust/blob/main/validation/results/main-a6589c6/benchmark_parse_summary.md), written by `validation/run_benchmark.py`.
+Method, every repetition and the memory use are in [`validation/results/perf-mmcif-reader/benchmark_parse_summary.md`](https://github.com/HFooladi/pdbrust/blob/main/validation/results/perf-mmcif-reader/benchmark_parse_summary.md), written by `validation/run_benchmark.py`.
 
 ## Requirements
 

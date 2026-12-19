@@ -1,0 +1,10 @@
+{
+  "component": "cif",
+  "label": "perf-mmcif-reader",
+  "pdbrust_git": "v0.7.1-29-g0168c41-dirty",
+  "gemmi": "0.7.5",
+  "python": "3.11.14",
+  "manifest": "parser_v1.tsv",
+  "files": 2000,
+  "date": "2026-12-19"
+}
