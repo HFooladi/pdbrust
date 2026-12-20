@@ -51,6 +51,7 @@ use crate::error::PdbError;
 use std::collections::{HashMap, HashSet};
 
 use crate::records::Atom;
+use crate::spatial::CellGrid;
 
 use super::transform::AtomSelection;
 
@@ -426,7 +427,24 @@ fn prepare(
     Ok(prepared)
 }
 
+fn point(position: &Point) -> [f64; 3] {
+    [position.0, position.1, position.2]
+}
+
 impl Prepared {
+    /// The reference atoms filed for searches up to the inclusion radius.
+    /// `None` when that cannot be done (a radius or coordinate that is not a
+    /// positive finite number); every pair is then tested.
+    fn grid(&self, options: &LddtOptions) -> Option<CellGrid> {
+        CellGrid::new(
+            self.atoms
+                .iter()
+                .enumerate()
+                .map(|(index, atom)| (index, point(&atom.position))),
+            options.inclusion_radius,
+        )
+    }
+
     /// For every residue with exchangeable atom names, uses the naming under
     /// which the model keeps more of the reference distances from those atoms
     /// to atoms of other residues that have no such ambiguity.
@@ -456,6 +474,8 @@ impl Prepared {
             }
         }
 
+        let grid = self.grid(options);
+        let mut neighbours: Vec<usize> = Vec::new();
         let mut swaps: Vec<(usize, usize)> = Vec::new();
         for pairs in by_residue.values() {
             let residue = self.atoms[pairs[0].0].residue;
@@ -469,7 +489,13 @@ impl Prepared {
                     else {
                         continue;
                     };
-                    for (other_index, other) in self.atoms.iter().enumerate() {
+                    neighbours.clear();
+                    match &grid {
+                        Some(grid) => grid.for_each_near(&point(reference), |k| neighbours.push(k)),
+                        None => neighbours.extend(0..self.atoms.len()),
+                    }
+                    for &other_index in &neighbours {
+                        let other = &self.atoms[other_index];
                         if other.residue == residue || ambiguous[other_index] {
                             continue;
                         }
@@ -503,11 +529,24 @@ impl Prepared {
     /// Calls `visit(i, j, kept)` for every pair of reference atoms in
     /// different residues within the inclusion radius. `kept[k]` says whether
     /// the model keeps the distance within threshold `k`; a pair with an atom
-    /// the model lacks is kept at no threshold.
+    /// the model lacks is kept at no threshold. Each pair is visited once,
+    /// with `i < j`; the order of the pairs is not specified.
     fn for_each_pair(&self, options: &LddtOptions, mut visit: impl FnMut(usize, usize, &[bool])) {
         let mut kept = vec![false; options.thresholds.len()];
+        let grid = self.grid(options);
+        let mut neighbours: Vec<usize> = Vec::new();
         for (i, atom_i) in self.atoms.iter().enumerate() {
-            for (j, atom_j) in self.atoms.iter().enumerate().skip(i + 1) {
+            neighbours.clear();
+            match &grid {
+                Some(grid) => grid.for_each_near(&point(&atom_i.position), |j| {
+                    if j > i {
+                        neighbours.push(j)
+                    }
+                }),
+                None => neighbours.extend(i + 1..self.atoms.len()),
+            }
+            for &j in &neighbours {
+                let atom_j = &self.atoms[j];
                 if atom_i.residue == atom_j.residue {
                     continue;
                 }
@@ -635,6 +674,69 @@ mod tests {
             create_atom(spacing * 4.0, 0.0, 0.0, 5, "A"),
         ];
         structure
+    }
+
+    /// The pairs are found through a grid; the counts must be those of
+    /// testing every pair, also for radii the grid cannot be built for.
+    #[test]
+    fn test_lddt_pairs_equal_testing_every_pair() {
+        let mut state = 99u64;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as f64 / (1u64 << 31) as f64
+        };
+        let mut reference = PdbStructure::new();
+        let mut model = PdbStructure::new();
+        for i in 0..400 {
+            let (x, y, z) = (
+                next() * 60.0 - 30.0,
+                next() * 60.0 - 30.0,
+                next() * 60.0 - 30.0,
+            );
+            reference.atoms.push(create_atom(x, y, z, i, "A"));
+            model.atoms.push(create_atom(
+                x + next() * 3.0,
+                y + next() * 3.0,
+                z + next() * 3.0,
+                i,
+                "A",
+            ));
+        }
+        for radius in [15.0, 4.0, 1000.0, 0.0, f64::INFINITY] {
+            let options = LddtOptions::default().with_inclusion_radius(radius);
+            let thresholds = options.thresholds.clone();
+            let mut pairs = 0usize;
+            let mut kept = vec![0usize; thresholds.len()];
+            for (i, a) in reference.atoms.iter().enumerate() {
+                for (j, b) in reference.atoms.iter().enumerate().skip(i + 1) {
+                    let d_ref = distance(&(a.x, a.y, a.z), &(b.x, b.y, b.z));
+                    if d_ref > radius {
+                        continue;
+                    }
+                    let (ma, mb) = (&model.atoms[i], &model.atoms[j]);
+                    let diff = (d_ref - distance(&(ma.x, ma.y, ma.z), &(mb.x, mb.y, mb.z))).abs();
+                    pairs += 1;
+                    for (count, threshold) in kept.iter_mut().zip(&thresholds) {
+                        *count += usize::from(diff < *threshold);
+                    }
+                }
+            }
+            let result =
+                calculate_lddt(&model, &reference, AtomSelection::CaOnly, options.clone()).unwrap();
+            assert_eq!(result.num_pairs, pairs, "radius {radius}");
+            if pairs > 0 {
+                let expected: Vec<f64> = kept.iter().map(|&k| k as f64 / pairs as f64).collect();
+                assert_eq!(result.per_threshold_scores, expected, "radius {radius}");
+            }
+            let per_residue =
+                per_residue_lddt(&model, &reference, AtomSelection::CaOnly, options).unwrap();
+            assert_eq!(
+                per_residue.iter().map(|r| r.num_pairs).sum::<usize>(),
+                2 * pairs
+            );
+        }
     }
 
     #[test]
