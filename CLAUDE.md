@@ -77,10 +77,7 @@ examples/
 ├── rust.yml            # Rust CI/CD
 └── python-publish.yml  # Python wheel building and PyPI publishing
 
-benchmark_results/      # Results from full PDB archive benchmark
-├── benchmark_report.txt
-├── failures.tsv
-└── timing_histogram.txt
+validation/             # Comparisons with reference tools; results in validation/results/
 ```
 
 ### Feature Flags
@@ -715,21 +712,21 @@ Reading one file on one core (`validation/run_benchmark.py`, results in `validat
 
 Do not quote speed numbers that are not in `validation/results/`.
 
-### Full PDB Archive Validation
+### Whole-archive comparison with gemmi
 
-PDBRust has been validated against the entire Protein Data Bank (230,655 structures):
+`validation/run_archive.py` reads every PDB-format file of a local wwPDB archive copy with pdbrust and gemmi and
+compares them atom by atom (`validation/results/archive-pdb-556ddf9/archive_summary.md`):
 
 | Metric | Value |
 |--------|-------|
-| Total Structures | 230,655 |
-| Success Rate | 100% |
-| Failed Parses | 0 |
-| Total Atoms Parsed | 2,057,302,767 |
-| Processing Rate | ~92 files/sec (128 threads) |
-| Largest Structure | 2ku2 (1,290,100 atoms) |
-| Smallest Structure | 5zmz (31 atoms) |
+| Files compared | 230,655 |
+| Files pdbrust or gemmi could not read | 0 |
+| Every atom and compared field equal | 230,655 (100%) |
+| Atoms compared | 2,057,302,767 |
+| Largest file | 2KU2 (1,290,100 atoms) |
 
-Results are stored in `benchmark_results/` directory.
+PDB format only. mmCIF is compared with gemmi on the 2,000-entry sample (`run_parser.py`, `run_cif.py`), not on
+the whole archive.
 
 ## Python Bindings
 

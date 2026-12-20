@@ -199,7 +199,11 @@ def run_one(job):
     if path is None:
         row["status"] = "no_file"
         return row
+    return compare_file(row, path, fmt, author_ids)
 
+
+def compare_file(row, path, fmt, author_ids=None):
+    """Read one file with both tools and fill in the row."""
     try:
         start = time.perf_counter()
         theirs, their_models = gemmi_atoms(path)
