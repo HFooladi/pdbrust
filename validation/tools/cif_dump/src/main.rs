@@ -26,11 +26,11 @@ fn main() {
         let category = parser.get_category(name).unwrap();
         for (index, header) in category.headers.iter().enumerate() {
             write!(out, "{name}.{header}\x1e").unwrap();
-            for (row_index, row) in category.rows.iter().enumerate() {
+            for (row_index, row) in category.rows().enumerate() {
                 if row_index > 0 {
                     out.write_all(b"\x1f").unwrap();
                 }
-                let value = row.get(index).map(String::as_str).unwrap_or("\x00missing");
+                let value = row.get(index).unwrap_or("\x00missing");
                 out.write_all(value.replace('\n', "\x1d").as_bytes())
                     .unwrap();
             }

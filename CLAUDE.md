@@ -11,7 +11,7 @@ PDBRust is a Rust library for parsing and analyzing Protein Data Bank (PDB) and 
 - **Dual Format Support**: Supports both PDB (legacy text format) and mmCIF (modern dictionary format) with automatic format detection
 - **Unified Data Model**: Both formats convert to a common `PdbStructure` representation
 - **Feature-Gated Modules**: Optional functionality behind feature flags for minimal compile times
-- **Performance**: measured against gemmi, pdbtbx, Biotite and Biopython in `validation/run_benchmark.py` (slower than gemmi, faster than the others or level)
+- **Performance**: measured against gemmi, pdbtbx, Biotite and Biopython in `validation/run_benchmark.py` (PDB: slower than gemmi, faster than the others; mmCIF: fastest)
 
 ### Module Structure
 
@@ -709,9 +709,9 @@ cargo run --example read_pdb -- examples/pdb_files/1UBQ.pdb
 ## Performance Notes
 
 Reading one file on one core (`validation/run_benchmark.py`, results in `validation/results/<label>/benchmark_parse_summary.md`):
-- PDB format: gemmi is 1.5-1.7x faster than pdbrust; pdbrust is 3-4x faster than pdbtbx, 8-9x faster than Biotite, 12-19x faster than Biopython
-- mmCIF: gemmi is 1.3-2.2x faster; pdbrust is level with pdbtbx, 2.5-3.3x faster than Biotite, about 10x faster than Biopython
-- mmCIF is about 6x slower per atom than PDB in pdbrust and takes more memory than gemmi (500 MB vs 358 MB for 237,685 atoms); not yet investigated
+- PDB format: gemmi is 1.4-1.6x faster than pdbrust; pdbrust is 3-4x faster than pdbtbx, 8-10x faster than Biotite, 14-19x faster than Biopython
+- mmCIF: pdbrust is about 1.5x faster than gemmi, 2-3x faster than pdbtbx, 6-10x faster than Biotite, 19-34x faster than Biopython
+- A CIF table (`core::mmcif::Category`) keeps its values in one text buffer with value offsets, not one `String` per value; that is where the mmCIF speed comes from. Reach values through `rows()`, `row()`, `value()`, `get_column()`
 
 Do not quote speed numbers that are not in `validation/results/`.
 

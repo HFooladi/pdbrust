@@ -1,7 +1,7 @@
 //! Converts parsed mmCIF data into PdbStructure format
 
 use crate::core::PdbStructure;
-use crate::core::mmcif::{Category, MmcifParser};
+use crate::core::mmcif::{Category, MmcifParser, Row};
 use crate::error::PdbError;
 use crate::records::{Atom, Model, Remark, SSBond, SeqRes};
 use std::collections::{HashMap, HashSet};
@@ -177,12 +177,13 @@ fn parse_atoms(
         .iter()
         .position(|h| h == "pdbx_PDB_model_num")
         .filter(|&col| {
-            let mut numbers = atom_site.rows.iter().filter_map(|row| row.get(col));
+            let mut numbers = atom_site.rows().filter_map(|row| row.get(col));
             let first = numbers.next();
             numbers.any(|number| Some(number) != first)
         });
 
-    for row in atom_site.rows.iter() {
+    structure.atoms.reserve(atom_site.num_rows());
+    for row in atom_site.rows() {
         let atom = parse_atom_row(row, &col_indices, ids)?;
 
         if let Some(col) = model_col {
@@ -285,7 +286,7 @@ fn parse_author_seq(value: &str) -> Option<(i32, Option<char>)> {
 }
 
 fn parse_atom_row(
-    row: &[String],
+    row: Row<'_>,
     indices: &AtomColumnIndices,
     ids: MmcifIds,
 ) -> Result<Atom, PdbError> {
@@ -316,9 +317,9 @@ fn parse_atom_row(
 
     let serial: i32 = row[indices.id]
         .parse()
-        .map_err(|_| PdbError::ParseError(format!("Invalid atom serial: {}", row[indices.id])))?;
+        .map_err(|_| PdbError::ParseError(format!("Invalid atom serial: {}", &row[indices.id])))?;
 
-    let name = row[indices.label_atom_id].clone();
+    let name = row[indices.label_atom_id].to_string();
 
     let alt_loc = if let Some(idx) = indices.label_alt_id {
         if idx >= row.len() {
@@ -335,7 +336,7 @@ fn parse_atom_row(
         None
     };
 
-    let residue_name = row[indices.label_comp_id].clone();
+    let residue_name = row[indices.label_comp_id].to_string();
     let author_chain = match ids {
         MmcifIds::Author => indices
             .auth_asym_id
@@ -368,7 +369,7 @@ fn parse_atom_row(
             // For non-polymer atoms (HETATM), label_seq_id is "." - use auth_seq_id
             if let Some(auth_idx) = indices.auth_seq_id {
                 row[auth_idx].parse().map_err(|_| {
-                    PdbError::ParseError(format!("Invalid auth_seq_id: {}", row[auth_idx]))
+                    PdbError::ParseError(format!("Invalid auth_seq_id: {}", &row[auth_idx]))
                 })?
             } else {
                 return Err(PdbError::ParseError(
@@ -395,15 +396,15 @@ fn parse_atom_row(
     let ins_code = ins_code.or(author_seq.and_then(|(_, icode)| icode));
 
     let x: f64 = row[indices.cartn_x].parse().map_err(|_| {
-        PdbError::ParseError(format!("Invalid x coordinate: {}", row[indices.cartn_x]))
+        PdbError::ParseError(format!("Invalid x coordinate: {}", &row[indices.cartn_x]))
     })?;
 
     let y: f64 = row[indices.cartn_y].parse().map_err(|_| {
-        PdbError::ParseError(format!("Invalid y coordinate: {}", row[indices.cartn_y]))
+        PdbError::ParseError(format!("Invalid y coordinate: {}", &row[indices.cartn_y]))
     })?;
 
     let z: f64 = row[indices.cartn_z].parse().map_err(|_| {
-        PdbError::ParseError(format!("Invalid z coordinate: {}", row[indices.cartn_z]))
+        PdbError::ParseError(format!("Invalid z coordinate: {}", &row[indices.cartn_z]))
     })?;
 
     let occupancy = if let Some(idx) = indices.occupancy {
@@ -418,10 +419,10 @@ fn parse_atom_row(
         0.0
     };
 
-    let element = row[indices.type_symbol].clone();
+    let element = row[indices.type_symbol].to_string();
 
     // Determine if this is a HETATM record from group_PDB column
-    let is_hetatm = row[indices.group_pdb] == "HETATM";
+    let is_hetatm = &row[indices.group_pdb] == "HETATM";
 
     Ok(Atom {
         serial,
@@ -533,10 +534,10 @@ fn get_label_to_author_chain_mapping(parser: &MmcifParser) -> HashMap<String, St
     if let Some(atom_site) = parser.get_category("atom_site") {
         let column = |name: &str| atom_site.headers.iter().position(|h| h == name);
         if let (Some(label), Some(author)) = (column("label_asym_id"), column("auth_asym_id")) {
-            for row in &atom_site.rows {
+            for row in atom_site.rows() {
                 if let (Some(label), Some(author)) = (row.get(label), row.get(author)) {
                     if given(author).is_some() && !mapping.contains_key(label) {
-                        mapping.insert(label.clone(), author.clone());
+                        mapping.insert(label.to_string(), author.to_string());
                     }
                 }
             }
@@ -583,7 +584,7 @@ fn parse_disulfide_bonds(
     let mut bonds = Vec::new();
 
     if let Some(struct_disulfid) = parser.get_category("struct_disulfid") {
-        for row in &struct_disulfid.rows {
+        for row in struct_disulfid.rows() {
             if let Some(bond) = parse_disulfide_row(row, &struct_disulfid.headers, ids)? {
                 bonds.push(bond);
             }
@@ -592,7 +593,7 @@ fn parse_disulfide_bonds(
 
     if let Some(struct_conn) = parser.get_category("struct_conn") {
         let conn_type = struct_conn.headers.iter().position(|h| h == "conn_type_id");
-        for row in &struct_conn.rows {
+        for row in struct_conn.rows() {
             let is_disulfide = conn_type
                 .and_then(|i| row.get(i))
                 .is_some_and(|t| t.eq_ignore_ascii_case("disulf"));
@@ -642,13 +643,13 @@ struct DisulfidePartner {
 /// identified (missing columns, or `?`/`.` values), and an error for a residue
 /// number that is present but not an integer. The serial is set by the caller.
 fn parse_disulfide_row(
-    row: &[String],
+    row: Row<'_>,
     headers: &[String],
     ids: MmcifIds,
 ) -> Result<Option<SSBond>, PdbError> {
     let value = |name: &str| -> Option<&str> {
         let i = headers.iter().position(|h| h == name)?;
-        let v = row.get(i)?.as_str();
+        let v = row.get(i)?;
         (v != "?" && v != ".").then_some(v)
     };
     let id = |partner: u8, item: &str| {
@@ -725,7 +726,7 @@ fn numeric_item<'a>(parser: &'a MmcifParser, category: &str, field: &str) -> Opt
 fn parse_remarks(parser: &MmcifParser, structure: &mut PdbStructure) -> Result<(), PdbError> {
     // Parse from various comment categories
     if let Some(audit_conform) = parser.get_category("audit_conform") {
-        for (i, _row) in audit_conform.rows.iter().enumerate() {
+        for i in 0..audit_conform.num_rows() {
             if let Some(row_map) = audit_conform.get_row(i) {
                 if let Some(dict_name) = row_map.get("dict_name") {
                     let remark = Remark {
