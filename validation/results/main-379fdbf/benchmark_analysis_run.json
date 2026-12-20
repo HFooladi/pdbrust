@@ -1,0 +1,17 @@
+{
+  "component": "benchmark_analysis",
+  "label": "main-379fdbf",
+  "pdbrust": "0.7.1",
+  "pdbrust_git": "v0.7.1-31-g379fdbf-dirty",
+  "mkdssp": "4.6.1",
+  "ost": "2.12.0",
+  "dockq": "2.1.3",
+  "python": "3.11.14",
+  "cpu": "AMD EPYC 7713 64-Core Processor",
+  "kernel": "5.14.0-687.54.1.el9_8.x86_64",
+  "core": 2,
+  "repetitions": 10,
+  "seconds": 3.0,
+  "lddt_noise": 0.5,
+  "date": "2026-12-21"
+}

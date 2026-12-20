@@ -22,6 +22,7 @@ README, the documentation or a publication should come from a file under `result
 | Ligand pose checks | PoseBusters | `run_posebusters.py` | available |
 | Protein-ligand interactions | PLIP | `run_plip.py` | available |
 | Speed of reading files | gemmi, pdbtbx, Biotite, Biopython | `run_benchmark.py` (needs `tools/bench_parse`) | available |
+| Speed of the analyses (DSSP, lDDT, DockQ) | mkdssp, OpenStructure, DockQ v2 | `run_benchmark_analysis.py` | available |
 
 ## Running the parser comparison
 
@@ -147,3 +148,14 @@ validation/.venv/bin/python validation/run_benchmark.py --label <label>
 
 Run it on an otherwise idle machine; `--core` chooses the core. The results name the CPU, and times from
 different machines should not be compared with each other.
+
+## Running the analysis benchmark
+
+Times secondary-structure assignment, lDDT and DockQ in pdbrust and in the tools they are validated against
+(mkdssp, OpenStructure, DockQ v2), from files on disk to the result, on one core. Each is timed as a function call
+in a running Python process and as a command started anew every time; what the tools do differently is listed in
+the script and in the report. About 12 minutes.
+
+```bash
+validation/.venv/bin/python validation/run_benchmark_analysis.py --label <label>
+```
