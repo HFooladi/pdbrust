@@ -165,11 +165,35 @@ pub fn detect_beta_bridges(
             && residues_linked(residues, i)
     };
 
+    // A bridge between i and j needs a hydrogen bond between one of i-1, i,
+    // i+1 and one of j-1, j, j+1, so only residues next to a bonding partner
+    // of those three are tried, not every j.
+    let mut partners: Vec<Vec<usize>> = vec![Vec::new(); num_residues];
+    for &(donor, acceptor) in hbond_matrix.keys() {
+        if donor < num_residues && acceptor < num_residues {
+            partners[donor].push(acceptor);
+            partners[acceptor].push(donor);
+        }
+    }
+    let mut candidates: Vec<usize> = Vec::new();
+
     for i in 0..num_residues {
         if !has_neighbours(i) {
             continue;
         }
-        for j in (i + 3)..num_residues {
+        candidates.clear();
+        for near_i in &partners[i - 1..=i + 1] {
+            for &partner in near_i {
+                candidates.extend(partner.saturating_sub(1)..=partner + 1);
+            }
+        }
+        // In increasing order, as when every j is tried.
+        candidates.sort_unstable();
+        candidates.dedup();
+        for &j in &candidates {
+            if j < i + 3 || j >= num_residues {
+                continue;
+            }
             if !has_neighbours(j) {
                 continue;
             }
@@ -449,6 +473,57 @@ mod tests {
         assert_eq!(bridge.residue1, 5);
         assert_eq!(bridge.residue2, 15);
         assert_eq!(bridge.bridge_type, BetaType::Antiparallel);
+    }
+
+    /// The bridge search tries only residues next to a bonding partner; it
+    /// must find what trying every pair finds, in the same order.
+    #[test]
+    fn test_bridge_search_equals_trying_every_pair() {
+        let n = 60;
+        let mut residues = chain(n);
+        // A chain break, so that some residues have no neighbours.
+        for r in residues.iter_mut().skip(40) {
+            r.residue_seq += 10;
+        }
+        let mut state = 7u64;
+        let mut next = |below: usize| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as usize % below
+        };
+        for _ in 0..20 {
+            let mut matrix = HashMap::new();
+            for _ in 0..400 {
+                matrix.insert((next(n), next(n)), -1.0);
+            }
+            let hbond = |acceptor: usize, donor: usize| matrix.contains_key(&(donor, acceptor));
+            let has_neighbours = |i: usize| {
+                i > 0
+                    && i + 1 < n
+                    && residues_linked(&residues, i - 1)
+                    && residues_linked(&residues, i)
+            };
+            let mut expected = Vec::new();
+            for i in (0..n).filter(|&i| has_neighbours(i)) {
+                for j in (i + 3..n).filter(|&j| has_neighbours(j)) {
+                    if (hbond(i, j) && hbond(j, i)) || (hbond(i - 1, j + 1) && hbond(j - 1, i + 1))
+                    {
+                        expected.push((i, j, BetaType::Antiparallel));
+                    } else if (hbond(i - 1, j) && hbond(j, i + 1))
+                        || (hbond(j - 1, i) && hbond(i, j + 1))
+                    {
+                        expected.push((i, j, BetaType::Parallel));
+                    }
+                }
+            }
+            let found: Vec<_> = detect_beta_bridges(&matrix, n, &residues)
+                .iter()
+                .map(|b| (b.residue1, b.residue2, b.bridge_type))
+                .collect();
+            assert!(expected.len() > 10);
+            assert_eq!(found, expected);
+        }
     }
 
     /// `n` consecutive residues on chain A, numbered from 1.

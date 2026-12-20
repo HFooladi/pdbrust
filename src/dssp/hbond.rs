@@ -9,6 +9,7 @@
 //! A hydrogen bond exists if E < -0.5 kcal/mol.
 
 use crate::records::Atom;
+use crate::spatial::CellGrid;
 use std::collections::HashMap;
 
 /// Energy threshold for hydrogen bond detection (kcal/mol).
@@ -338,6 +339,18 @@ pub fn compute_all_virtual_hydrogens(residues: &mut [BackboneAtoms]) {
 pub fn detect_hydrogen_bonds(residues: &[BackboneAtoms]) -> Vec<HydrogenBond> {
     let mut hbonds = Vec::new();
 
+    // Acceptors by the position of their carbonyl carbon: a bond needs it
+    // within MAX_CN_DISTANCE of the donor's nitrogen. Without a grid (a
+    // coordinate that is not a number) every residue is a candidate.
+    let grid = CellGrid::new(
+        residues
+            .iter()
+            .enumerate()
+            .filter_map(|(j, residue)| residue.c.map(|c| (j, c))),
+        MAX_CN_DISTANCE,
+    );
+    let mut candidates: Vec<usize> = Vec::new();
+
     for i in 0..residues.len() {
         let donor = &residues[i];
 
@@ -346,7 +359,17 @@ pub fn detect_hydrogen_bonds(residues: &[BackboneAtoms]) -> Vec<HydrogenBond> {
             continue;
         }
 
-        for j in 0..residues.len() {
+        // In the order of the list, as when every residue is tried.
+        candidates.clear();
+        match (&grid, donor.n) {
+            (Some(grid), Some(n)) => {
+                grid.for_each_near(&n, |j| candidates.push(j));
+                candidates.sort_unstable();
+            }
+            _ => candidates.extend(0..residues.len()),
+        }
+
+        for &j in &candidates {
             // As in mkdssp: a residue does not bond to itself, and its N-H
             // does not bond to the C=O of the residue just before it in the
             // list. The other direction is tested, which matters where two

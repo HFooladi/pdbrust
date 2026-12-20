@@ -267,6 +267,8 @@ pub mod guide;
 pub mod inventory;
 pub mod parser;
 pub mod records;
+#[cfg(any(feature = "dssp", feature = "geometry"))]
+mod spatial;
 mod utils;
 pub mod writer;
 
