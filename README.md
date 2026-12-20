@@ -614,26 +614,26 @@ to 34 times faster than Biopython. The Python package is as fast as the Rust lib
 
 Method, every repetition and the memory use are in [`validation/results/perf-mmcif-reader/benchmark_parse_summary.md`](validation/results/perf-mmcif-reader/benchmark_parse_summary.md), written by `validation/run_benchmark.py`.
 
-### Full PDB Archive Validation
+### Whole-archive comparison with gemmi
 
-PDBRust has been validated against the **entire Protein Data Bank**:
+Every PDB-format file of a copy of the wwPDB archive was read with pdbrust and with gemmi 0.7.5, and the two
+results were compared atom by atom:
 
-| Metric | Value |
+| | |
 |--------|-------|
-| Total Structures Tested | 230,655 |
-| Success Rate | **100%** |
-| Failed Parses | 0 |
-| Total Atoms Parsed | 2,057,302,767 |
-| Processing Rate | ~92 files/sec |
-| Largest Structure | 2ku2 (1,290,100 atoms) |
+| Files compared | 230,655 |
+| Files pdbrust or gemmi could not read | 0 |
+| Files where every atom and every compared field is equal | **230,655 (100%)** |
+| Atoms compared | 2,057,302,767 |
+| Largest file | 2KU2 (1,290,100 atoms) |
 
-Run the full benchmark yourself:
+Compared for each atom: coordinates, atom name, residue name, alternate location, element, occupancy, B-factor,
+insertion code, chain and residue number. Not compared: the ATOM/HETATM flag, metadata, connectivity and
+secondary-structure records. The archive copy holds PDB-format files only; mmCIF reading is compared with gemmi
+on a sample of 2,000 entries (see [`validation/`](validation/README.md)), not on the whole archive.
 
-```bash
-cargo run --release --example full_pdb_benchmark \
-    --features "gzip,parallel,descriptors,quality,summary" \
-    -- /path/to/pdb/archive --output-dir ./results
-```
+The report is [`validation/results/archive-pdb-556ddf9/archive_summary.md`](validation/results/archive-pdb-556ddf9/archive_summary.md),
+written by `validation/run_archive.py`.
 
 ## Python Package
 
