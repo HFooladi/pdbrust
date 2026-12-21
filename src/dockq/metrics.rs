@@ -4,6 +4,7 @@
 //! DockQ score for protein-protein interface quality assessment.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::core::PdbStructure;
 use crate::error::PdbError;
@@ -28,8 +29,8 @@ pub fn compute_dockq(fnat: f64, irmsd: f64, lrmsd: f64) -> f64 {
 /// threshold of the other chain. Their backbone atoms are collected from both
 /// structures, superposed, and the RMSD is returned.
 pub fn compute_irmsd(
-    model: &PdbStructure,
-    native: &PdbStructure,
+    model: &mut Backbones,
+    native: &mut Backbones,
     native_interface: &HashSet<ResidueKey>,
     residue_mapping: &HashMap<ResidueKey, ResidueKey>,
 ) -> Result<f64, PdbError> {
@@ -71,14 +72,14 @@ pub fn compute_irmsd(
 /// native residue) and atom name, so chains need not have the same atoms in
 /// the same order.
 pub fn compute_lrmsd(
-    model: &PdbStructure,
-    native: &PdbStructure,
+    model: &mut Backbones,
+    native: &mut Backbones,
     native_chain_a: &str,
     native_chain_b: &str,
     residue_mapping: &HashMap<ResidueKey, ResidueKey>,
 ) -> Result<f64, PdbError> {
-    let native_a_count = count_residues(native, native_chain_a);
-    let native_b_count = count_residues(native, native_chain_b);
+    let native_a_count = native.chain(native_chain_a).residues.len();
+    let native_b_count = native.chain(native_chain_b).residues.len();
 
     // The receptor is the larger chain. With equal sizes the second chain is
     // the receptor, as in DockQ v2; the choice matters because LRMSD is not
@@ -94,9 +95,9 @@ pub fn compute_lrmsd(
         .map(|(model_key, native_key)| (native_key, model_key))
         .collect();
 
-    let receptor_residues = chain_residues(native, native_receptor);
+    let receptor = native.chain(native_receptor);
     let (native_receptor_coords, model_receptor_coords) =
-        collect_matched_backbone_coords(native, model, &receptor_residues, &reverse_mapping)
+        collect_matched_backbone_coords(native, model, &receptor.residues, &reverse_mapping)
             .map_err(|_| {
                 PdbError::NoAtomsSelected("No backbone atoms in receptor chain".to_string())
             })?;
@@ -110,9 +111,9 @@ pub fn compute_lrmsd(
     // Superpose model receptor onto native receptor
     let (_, alignment) = superpose_coords(&model_receptor_coords, &native_receptor_coords)?;
 
-    let ligand_residues = chain_residues(native, native_ligand);
+    let ligand = native.chain(native_ligand);
     let (native_ligand_coords, model_ligand_coords) =
-        collect_matched_backbone_coords(native, model, &ligand_residues, &reverse_mapping)
+        collect_matched_backbone_coords(native, model, &ligand.residues, &reverse_mapping)
             .map_err(|_| {
                 PdbError::NoAtomsSelected("No backbone atoms in ligand chain".to_string())
             })?;
@@ -127,39 +128,61 @@ pub fn compute_lrmsd(
     rmsd_from_coords(&transformed_ligand, &native_ligand_coords)
 }
 
-/// The residues of a chain, in the order they appear.
-fn chain_residues(structure: &PdbStructure, chain_id: &str) -> Vec<ResidueKey> {
-    let mut seen = HashSet::new();
-    structure
-        .atoms
-        .iter()
-        .filter(|a| a.chain_id == chain_id && !a.is_hetatm)
-        .map(residue_key)
-        .filter(|key| seen.insert(key.clone()))
-        .collect()
-}
-
 const BACKBONE: [&str; 4] = ["N", "CA", "C", "O"];
 
-/// Backbone atom positions of the given chains, by residue and atom name.
-/// The first position of an atom is kept when it is listed more than once
-/// (alternate locations).
-fn backbone_atoms(
-    structure: &PdbStructure,
-    chains: &HashSet<&str>,
-) -> HashMap<(ResidueKey, &'static str), (f64, f64, f64)> {
-    let mut map = HashMap::new();
-    for atom in structure
-        .atoms
-        .iter()
-        .filter(|a| !a.is_hetatm && chains.contains(a.chain_id.as_str()))
-    {
-        if let Some(name) = BACKBONE.iter().find(|n| **n == atom.name.trim()) {
-            map.entry((residue_key(atom), *name))
-                .or_insert((atom.x, atom.y, atom.z));
+/// The polymer residues of one chain and the positions of their backbone
+/// atoms.
+pub struct ChainBackbone {
+    /// The residues, in the order they appear.
+    residues: Vec<ResidueKey>,
+    /// Backbone atom positions by residue and atom name. The first position
+    /// of an atom is kept when it is listed more than once (alternate
+    /// locations).
+    atoms: HashMap<(ResidueKey, &'static str), (f64, f64, f64)>,
+}
+
+/// The backbones of the chains of one structure, each collected the first
+/// time it is asked for.
+pub struct Backbones<'a> {
+    structure: &'a PdbStructure,
+    chains: HashMap<String, Rc<ChainBackbone>>,
+}
+
+impl<'a> Backbones<'a> {
+    pub fn new(structure: &'a PdbStructure) -> Self {
+        Self {
+            structure,
+            chains: HashMap::new(),
         }
     }
-    map
+
+    fn chain(&mut self, chain_id: &str) -> Rc<ChainBackbone> {
+        if let Some(chain) = self.chains.get(chain_id) {
+            return Rc::clone(chain);
+        }
+        let mut seen = HashSet::new();
+        let mut residues = Vec::new();
+        let mut atoms = HashMap::new();
+        for atom in self
+            .structure
+            .atoms
+            .iter()
+            .filter(|a| a.chain_id == chain_id && !a.is_hetatm)
+        {
+            let key = residue_key(atom);
+            if seen.insert(key.clone()) {
+                residues.push(key.clone());
+            }
+            if let Some(name) = BACKBONE.iter().find(|n| **n == atom.name.trim()) {
+                atoms
+                    .entry((key, *name))
+                    .or_insert((atom.x, atom.y, atom.z));
+            }
+        }
+        let chain = Rc::new(ChainBackbone { residues, atoms });
+        self.chains.insert(chain_id.to_string(), Rc::clone(&chain));
+        chain
+    }
 }
 
 /// Collect matched backbone atom coordinates for native residues.
@@ -167,8 +190,8 @@ fn backbone_atoms(
 /// Returns (native_coords, model_coords) for backbone atoms that exist in both
 /// structures, in the order of `native_residues`.
 fn collect_matched_backbone_coords<'a>(
-    native: &PdbStructure,
-    model: &PdbStructure,
+    native: &mut Backbones,
+    model: &mut Backbones,
     native_residues: impl IntoIterator<Item = &'a ResidueKey>,
     reverse_mapping: &HashMap<&ResidueKey, &ResidueKey>,
 ) -> Result<CoordPair, PdbError> {
@@ -180,19 +203,16 @@ fn collect_matched_backbone_coords<'a>(
                 .map(|model_key| (native_key, *model_key))
         })
         .collect();
-    let native_chains: HashSet<&str> = pairs.iter().map(|(n, _)| n.0.as_str()).collect();
-    let model_chains: HashSet<&str> = pairs.iter().map(|(_, m)| m.0.as_str()).collect();
-    let native_atoms = backbone_atoms(native, &native_chains);
-    let model_atoms = backbone_atoms(model, &model_chains);
-
     let mut native_coords = Vec::new();
     let mut model_coords = Vec::new();
 
     for (native_key, model_key) in pairs {
+        let native_chain = native.chain(&native_key.0);
+        let model_chain = model.chain(&model_key.0);
         for name in BACKBONE {
             if let (Some(nc), Some(mc)) = (
-                native_atoms.get(&(native_key.clone(), name)),
-                model_atoms.get(&(model_key.clone(), name)),
+                native_chain.atoms.get(&(native_key.clone(), name)),
+                model_chain.atoms.get(&(model_key.clone(), name)),
             ) {
                 native_coords.push(*nc);
                 model_coords.push(*mc);
@@ -207,10 +227,6 @@ fn collect_matched_backbone_coords<'a>(
     }
 
     Ok((native_coords, model_coords))
-}
-
-fn count_residues(structure: &PdbStructure, chain_id: &str) -> usize {
-    chain_residues(structure, chain_id).len()
 }
 
 #[cfg(test)]

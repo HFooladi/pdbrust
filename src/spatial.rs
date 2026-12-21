@@ -1,5 +1,5 @@
-//! A grid of cubic cells for finding the points near a position without
-//! testing every pair. Internal to the crate.
+//! A grid of cubic cells and a bounding box for finding the points near a
+//! position without testing every pair. Internal to the crate.
 
 use std::collections::HashMap;
 
@@ -76,6 +76,60 @@ impl CellGrid {
     }
 }
 
+/// A box around a set of points, widened by a reach: a position outside it
+/// is farther than the reach from every point of the set, so only positions
+/// inside need a distance test.
+#[cfg(any(feature = "ligand-quality", feature = "dockq", test))]
+pub(crate) struct Region {
+    /// Lowest and highest corner; `None` when the box is all of space.
+    corners: Option<([f64; 3], [f64; 3])>,
+}
+
+#[cfg(any(feature = "ligand-quality", feature = "dockq", test))]
+impl Region {
+    /// The box around `points` widened by `reach` (its sign is ignored) and a
+    /// margin for rounding. All of space when the reach or a coordinate is
+    /// not finite; nowhere when there are no points.
+    pub(crate) fn around(points: impl IntoIterator<Item = [f64; 3]>, reach: f64) -> Self {
+        let everywhere = Self { corners: None };
+        if !reach.is_finite() {
+            return everywhere;
+        }
+        let mut low = [f64::INFINITY; 3];
+        let mut high = [f64::NEG_INFINITY; 3];
+        let mut extent = 0.0_f64;
+        for point in points {
+            for axis in 0..3 {
+                let c = point[axis];
+                if !c.is_finite() {
+                    return everywhere;
+                }
+                low[axis] = low[axis].min(c);
+                high[axis] = high[axis].max(c);
+                extent = extent.max(c.abs());
+            }
+        }
+        if low[0] > high[0] {
+            return Self {
+                corners: Some((low, high)),
+            };
+        }
+        // Far larger than the rounding error of a coordinate difference.
+        let pad = reach.abs() * 1.000_001 + 1e-6 * (1.0 + extent);
+        Self {
+            corners: Some((low.map(|c| c - pad), high.map(|c| c + pad))),
+        }
+    }
+
+    /// Whether the position is inside the box.
+    pub(crate) fn contains(&self, position: &[f64; 3]) -> bool {
+        match &self.corners {
+            None => true,
+            Some((low, high)) => (0..3).all(|k| position[k] >= low[k] && position[k] <= high[k]),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +186,50 @@ mod tests {
         assert!(near(&grid, [1e300, 0.0, 0.0]).contains(&0));
         assert!(near(&grid, [-1e300, 0.0, 0.0]).contains(&1));
         assert_eq!(near(&grid, [0.0, 0.0, 0.0]), vec![2]);
+    }
+
+    #[test]
+    fn region_holds_every_position_within_the_reach() {
+        let mut state = 99u64;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((state >> 33) as f64 / (1u64 << 31) as f64) * 60.0 - 30.0
+        };
+        let points: Vec<[f64; 3]> = (0..50)
+            .map(|_| [next() / 4.0, next() / 4.0, next()])
+            .collect();
+        let reach = 5.0;
+        let region = Region::around(points.iter().copied(), reach);
+        let mut outside = 0;
+        for _ in 0..5000 {
+            let p = [next(), next(), next()];
+            let within = points.iter().any(|q| {
+                let d2: f64 = (0..3).map(|k| (p[k] - q[k]).powi(2)).sum();
+                d2 <= reach * reach
+            });
+            assert!(!within || region.contains(&p));
+            outside += usize::from(!region.contains(&p));
+        }
+        assert!(outside > 1000, "the box should leave most positions out");
+        // A position exactly at the reach along one axis is inside.
+        let single = Region::around([[1.0, 2.0, 3.0]], 5.0);
+        assert!(single.contains(&[6.0, 2.0, 3.0]));
+        assert!(single.contains(&[1.0, -3.0, 3.0]));
+        assert!(!single.contains(&[6.1, 2.0, 3.0]));
+        // The sign of the reach does not matter.
+        assert!(Region::around([[1.0, 2.0, 3.0]], -5.0).contains(&[6.0, 2.0, 3.0]));
+    }
+
+    #[test]
+    fn region_without_bounds_or_points() {
+        let anywhere = [1e9, -1e9, 0.0];
+        assert!(Region::around([[0.0; 3]], f64::INFINITY).contains(&anywhere));
+        assert!(Region::around([[0.0; 3]], f64::NAN).contains(&anywhere));
+        assert!(Region::around([[0.0; 3], [f64::INFINITY, 0.0, 0.0]], 5.0).contains(&anywhere));
+        assert!(Region::around([[0.0; 3], [f64::NAN, 0.0, 0.0]], 5.0).contains(&anywhere));
+        assert!(!Region::around([], 5.0).contains(&[0.0; 3]));
+        assert!(!Region::around([[0.0; 3]], 5.0).contains(&[f64::NAN, 0.0, 0.0]));
     }
 }
