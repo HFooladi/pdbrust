@@ -396,6 +396,92 @@ fn write_ter_record<W: Write>(
     Ok(())
 }
 
+/// A number written with a fixed number of decimals, right-aligned in a
+/// field: `Fixed::new(x, 8, 3)` writes what `{x:8.3}` writes.
+///
+/// The standard formatting of a `f64` is exact for any number and
+/// correspondingly slow; a file has five such numbers per atom. A number of
+/// ordinary size that is not close to halfway between two neighbouring
+/// decimals is written from integer arithmetic; any other number goes to the
+/// standard formatting.
+struct Fixed {
+    value: f64,
+    width: usize,
+    decimals: usize,
+}
+
+impl Fixed {
+    fn new(value: f64, width: usize, decimals: usize) -> Self {
+        Self {
+            value,
+            width,
+            decimals,
+        }
+    }
+}
+
+impl std::fmt::Display for Fixed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        const BLANKS: &str = "                ";
+        let mut buffer = [0u8; 24];
+        match fixed_digits(self.value, self.decimals, &mut buffer) {
+            Some(text) if self.width <= BLANKS.len() => {
+                f.write_str(&BLANKS[..self.width.saturating_sub(text.len())])?;
+                f.write_str(text)
+            }
+            _ => write!(f, "{:w$.d$}", self.value, w = self.width, d = self.decimals),
+        }
+    }
+}
+
+/// `value` with `decimals` decimals, as `{value:.decimals$}` writes it, or
+/// `None` when that cannot be decided here.
+///
+/// `|value| * 10^decimals` is computed in floating point, with an error far
+/// below 0.01 for values below 1e9. If the product is within 0.49 of a whole
+/// number, the exact product is within 0.5 of it, so that whole number holds
+/// the correctly rounded digits. Otherwise the value is too close to halfway
+/// to be decided this way.
+fn fixed_digits(value: f64, decimals: usize, buffer: &mut [u8; 24]) -> Option<&str> {
+    const SCALES: [f64; 4] = [1.0, 10.0, 100.0, 1000.0];
+    let scale = *SCALES.get(decimals)?;
+    let size = value.abs();
+    if size.is_nan() || size >= 1e9 {
+        return None;
+    }
+    let scaled = size * scale;
+    let nearest = scaled.round();
+    if (scaled - nearest).abs() > 0.49 {
+        return None;
+    }
+
+    // Digits from the right: the decimals, the point, the whole part, the sign.
+    let mut digits = nearest as u64;
+    let mut start = buffer.len();
+    let mut put = |byte: u8| {
+        start -= 1;
+        buffer[start] = byte;
+    };
+    for _ in 0..decimals {
+        put(b'0' + (digits % 10) as u8);
+        digits /= 10;
+    }
+    if decimals > 0 {
+        put(b'.');
+    }
+    loop {
+        put(b'0' + (digits % 10) as u8);
+        digits /= 10;
+        if digits == 0 {
+            break;
+        }
+    }
+    if value.is_sign_negative() {
+        put(b'-');
+    }
+    std::str::from_utf8(&buffer[start..]).ok()
+}
+
 /// Helper function to write an ATOM or HETATM record
 fn write_atom_record<W: Write>(
     writer: &mut W,
@@ -412,7 +498,7 @@ fn write_atom_record<W: Write>(
 
     writeln!(
         writer,
-        "{}{} {}{}{:>3} {}{}{}   {:8.3}{:8.3}{:8.3}{:6.2}{:6.2}          {:>2}  ",
+        "{}{} {}{}{:>3} {}{}{}   {}{}{}{}{}          {:>2}  ",
         record_type,
         pdb_number("atom serial number", atom.serial, 5)?,
         pdb_atom_name(&atom.name, &atom.element),
@@ -421,11 +507,11 @@ fn write_atom_record<W: Write>(
         chain_id,
         pdb_number("residue number", atom.residue_seq, 4)?,
         ins_code,
-        atom.x,
-        atom.y,
-        atom.z,
-        atom.occupancy,
-        atom.temp_factor,
+        Fixed::new(atom.x, 8, 3),
+        Fixed::new(atom.y, 8, 3),
+        Fixed::new(atom.z, 8, 3),
+        Fixed::new(atom.occupancy, 6, 2),
+        Fixed::new(atom.temp_factor, 6, 2),
         atom.element
     )?;
     Ok(())
@@ -753,7 +839,7 @@ fn write_mmcif_atom_record<W: Write>(
 
     writeln!(
         writer,
-        "{} {} {} {} {} {} {} {} {} {} {:.3} {:.3} {:.3} {:.2} {:.2} {}",
+        "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
         group_pdb,
         atom.serial,
         cif_value(&element),
@@ -764,11 +850,11 @@ fn write_mmcif_atom_record<W: Write>(
         label_seq_id,
         auth_seq_id,
         ins_code,
-        atom.x,
-        atom.y,
-        atom.z,
-        atom.occupancy,
-        atom.temp_factor,
+        Fixed::new(atom.x, 0, 3),
+        Fixed::new(atom.y, 0, 3),
+        Fixed::new(atom.z, 0, 3),
+        Fixed::new(atom.occupancy, 0, 2),
+        Fixed::new(atom.temp_factor, 0, 2),
         model_num
     )
 }
@@ -879,7 +965,106 @@ fn write_struct_disulfid<W: Write>(writer: &mut W, structure: &PdbStructure) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::cif_value;
+    use super::{Fixed, cif_value};
+    use proptest::prelude::*;
+
+    fn standard(value: f64, width: usize, decimals: usize) -> String {
+        format!("{value:width$.decimals$}")
+    }
+
+    #[test]
+    fn fixed_writes_what_the_standard_formatting_writes() {
+        let values = [
+            0.0,
+            -0.0,
+            0.0004,
+            -0.0004,
+            0.0005,
+            -0.0005,
+            0.0015,
+            0.005,
+            0.125,
+            1.0005,
+            2.675,
+            -2.675,
+            0.9995,
+            9.9995,
+            -9.9996,
+            99.995,
+            1234.5678,
+            -999.9995,
+            99999.9994,
+            123456789.123,
+            999_999_999.999,
+            1e9,
+            -1e9,
+            1e15,
+            1e300,
+            5e-324,
+            f64::MAX,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ];
+        for value in values {
+            for (width, decimals) in [
+                (8, 3),
+                (6, 2),
+                (0, 3),
+                (0, 2),
+                (9, 3),
+                (7, 2),
+                (0, 0),
+                (20, 3),
+            ] {
+                assert_eq!(
+                    Fixed::new(value, width, decimals).to_string(),
+                    standard(value, width, decimals),
+                    "{value:?} in {width}.{decimals}"
+                );
+            }
+        }
+        // More decimals than the short way knows go to the standard formatting.
+        assert_eq!(
+            Fixed::new(1.23456789, 12, 6).to_string(),
+            standard(1.23456789, 12, 6)
+        );
+    }
+
+    proptest! {
+        /// Any `f64` at all, by its bits.
+        #[test]
+        fn fixed_equals_the_standard_formatting_for_any_number(bits in any::<u64>(), decimals in 0usize..5) {
+            let value = f64::from_bits(bits);
+            prop_assert_eq!(Fixed::new(value, 8, decimals).to_string(), standard(value, 8, decimals));
+        }
+
+        /// Numbers of the size found in files, including those at and next to
+        /// a half of the last decimal, where rounding is decided.
+        #[test]
+        fn fixed_equals_the_standard_formatting_near_halves(
+            thousandths in -99_999_999i64..99_999_999,
+            nudge in -3i64..4,
+            half in any::<bool>(),
+            decimals in 2usize..4,
+        ) {
+            let scale = if decimals == 3 { 1000.0 } else { 100.0 };
+            let exact = (thousandths as f64 + if half { 0.5 } else { 0.0 }) / scale;
+            let value = f64::from_bits((exact.to_bits() as i64 + nudge) as u64);
+            for width in [0, 6, 8] {
+                prop_assert_eq!(Fixed::new(value, width, decimals).to_string(), standard(value, width, decimals));
+            }
+        }
+
+        /// Numbers read from a file with three decimals and written back.
+        #[test]
+        fn fixed_equals_the_standard_formatting_for_coordinates(value in -9999.999f64..99999.999) {
+            let read: f64 = format!("{value:.3}").parse().unwrap();
+            prop_assert_eq!(Fixed::new(read, 8, 3).to_string(), standard(read, 8, 3));
+            prop_assert_eq!(Fixed::new(value, 8, 3).to_string(), standard(value, 8, 3));
+            prop_assert_eq!(Fixed::new(value, 6, 2).to_string(), standard(value, 6, 2));
+        }
+    }
 
     #[test]
     fn cif_value_leaves_plain_values_bare() {
