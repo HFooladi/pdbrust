@@ -7,7 +7,7 @@
 use super::clash::{get_volume_radius, is_hydrogen};
 use super::{VOLUME_GRID_SPACING, VOLUME_VDW_SCALING};
 use crate::records::Atom;
-use crate::spatial::CellGrid;
+use crate::spatial::{CellGrid, Region};
 
 /// Number of ligand atoms from which the search for nearby protein atoms
 /// goes through a grid; below it, testing every ligand atom is faster.
@@ -233,25 +233,10 @@ pub fn filter_nearby_protein_atoms<'a>(
         dx * dx + dy * dy + dz * dz <= cutoff_sq
     };
 
-    // The box around the ligand atoms, widened by the cutoff and a margin for
-    // rounding. An atom outside it is not within the cutoff of any ligand
-    // atom, and needs no further test.
-    let mut low = [f64::INFINITY; 3];
-    let mut high = [f64::NEG_INFINITY; 3];
-    for atom in ligand_atoms {
-        for (axis, c) in [atom.x, atom.y, atom.z].into_iter().enumerate() {
-            low[axis] = low[axis].min(c);
-            high[axis] = high[axis].max(c);
-        }
-    }
-    let extent = low.iter().chain(&high).fold(0.0_f64, |m, c| m.max(c.abs()));
-    let pad = cutoff.abs() * 1.000_001 + 1e-6 * (1.0 + extent);
-    let in_box = |atom: &Atom| {
-        [atom.x, atom.y, atom.z]
-            .iter()
-            .enumerate()
-            .all(|(axis, c)| *c >= low[axis] - pad && *c <= high[axis] + pad)
-    };
+    // A protein atom outside the box around the ligand atoms, widened by the
+    // cutoff, is not within the cutoff of any of them.
+    let region = Region::around(ligand_atoms.iter().map(|a| [a.x, a.y, a.z]), cutoff);
+    let in_box = |atom: &Atom| region.contains(&[atom.x, atom.y, atom.z]);
 
     // With many ligand atoms they are filed in a grid, so that a protein atom
     // is tested against those around it only.

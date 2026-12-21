@@ -363,19 +363,19 @@ milliseconds). mkdssp is a program, so its time is that of the whole command.
 
 | Analysis | Input | pdbrust | Reference tool |
 |---|---|---|---|
-| Secondary structure | 1CRN (46 residues) | 0.854 | mkdssp 4.6.1: 1151 |
-| Secondary structure | 4HHB (574 residues) | 7.57 | mkdssp 4.6.1: 1238 |
-| Secondary structure | 1AON (8,015 residues) | 101 | mkdssp 4.6.1: 2062 |
-| lDDT, all atoms | 1CRN | 1.65 | OpenStructure 2.12.0: 22.8 |
-| lDDT, all atoms | 4HHB | 44.8 | OpenStructure 2.12.0: 430 |
-| lDDT, all atoms | 1AON | 657 | OpenStructure 2.12.0: 10824 |
-| DockQ, one interface | two chains of 4HHB | 12.1 | DockQ 2.1.3: 27.1 |
-| DockQ, one interface | two chains of 1AON | 122 | DockQ 2.1.3: 132 |
+| Secondary structure | 1CRN (46 residues) | 0.718 | mkdssp 4.6.1: 1148 |
+| Secondary structure | 4HHB (574 residues) | 8.88 | mkdssp 4.6.1: 1264 |
+| Secondary structure | 1AON (8,015 residues) | 100 | mkdssp 4.6.1: 2062 |
+| lDDT, all atoms | 1CRN | 1.67 | OpenStructure 2.12.0: 20 |
+| lDDT, all atoms | 4HHB | 46.1 | OpenStructure 2.12.0: 436 |
+| lDDT, all atoms | 1AON | 680 | OpenStructure 2.12.0: 10830 |
+| DockQ, one interface | two chains of 4HHB | 7.78 | DockQ 2.1.3: 32.3 |
+| DockQ, one interface | two chains of 1AON | 22.1 | DockQ 2.1.3: 131 |
 
 The tools do not do exactly the same work: mkdssp also computes solvent accessibility and writes an annotated file,
 and its time includes starting the program. The lDDT and DockQ models are synthetic (noise added to the entry, or a
 chain moved as a rigid body), and both tools return the same scores on them. Details and the times of whole commands:
-[`validation/results/perf-analysis-pair-search/benchmark_analysis_summary.md`](https://github.com/HFooladi/pdbrust/blob/main/validation/results/perf-analysis-pair-search/benchmark_analysis_summary.md),
+[`validation/results/perf-dockq-chain-atoms/benchmark_analysis_summary.md`](https://github.com/HFooladi/pdbrust/blob/main/validation/results/perf-dockq-chain-atoms/benchmark_analysis_summary.md),
 written by `validation/run_benchmark_analysis.py`.
 
 ## Requirements

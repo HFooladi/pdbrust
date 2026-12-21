@@ -63,6 +63,7 @@ use std::rc::Rc;
 use crate::core::PdbStructure;
 use crate::error::PdbError;
 use crate::geometry::AtomSelection;
+use crate::records::Atom;
 
 pub use chain_mapping::find_chain_mapping;
 use contacts::ContactPair;
@@ -199,7 +200,7 @@ pub fn calculate_interface_dockq(
         model.primary_conformer_cow(),
         native.primary_conformer_cow(),
     );
-    let mut cache = InterfaceCache::default();
+    let mut cache = InterfaceCache::new(&model, &native);
     interface_dockq(
         &model,
         &native,
@@ -226,8 +227,15 @@ struct ModelPair {
 /// share chain pairs and interfaces, and the all-atom distance searches are
 /// the expensive part, so each is done once. Valid for one model, one native
 /// and one set of options.
-#[derive(Default)]
-struct InterfaceCache {
+struct InterfaceCache<'a> {
+    /// The heavy polymer atoms of the native chains.
+    native_atoms: HashMap<String, Rc<Vec<&'a Atom>>>,
+    /// The heavy polymer atoms of the model chains.
+    model_atoms: HashMap<String, Rc<Vec<&'a Atom>>>,
+    /// The backbone atoms of the native chains.
+    native_backbones: metrics::Backbones<'a>,
+    /// The backbone atoms of the model chains.
+    model_backbones: metrics::Backbones<'a>,
     /// Keyed by the two native chains in sorted order.
     native_pair: HashMap<(String, String), Rc<NativePair>>,
     /// Keyed by the two model chains in sorted order.
@@ -246,47 +254,81 @@ fn sorted_pair(a: &str, b: &str) -> (String, String) {
     }
 }
 
-impl InterfaceCache {
+/// The heavy polymer atoms of a chain, collected the first time.
+fn chain_atoms<'a>(
+    known: &mut HashMap<String, Rc<Vec<&'a Atom>>>,
+    structure: &'a PdbStructure,
+    chain: &str,
+) -> Rc<Vec<&'a Atom>> {
+    if let Some(atoms) = known.get(chain) {
+        return Rc::clone(atoms);
+    }
+    let atoms = Rc::new(contacts::chain_heavy_atoms(structure, chain));
+    known.insert(chain.to_string(), Rc::clone(&atoms));
+    atoms
+}
+
+impl<'a> InterfaceCache<'a> {
+    fn new(model: &'a PdbStructure, native: &'a PdbStructure) -> Self {
+        Self {
+            native_atoms: HashMap::new(),
+            model_atoms: HashMap::new(),
+            native_backbones: metrics::Backbones::new(native),
+            model_backbones: metrics::Backbones::new(model),
+            native_pair: HashMap::new(),
+            model_pair: HashMap::new(),
+            residue_mapping: HashMap::new(),
+            interface: HashMap::new(),
+        }
+    }
+
     fn native_pair(
         &mut self,
-        native: &PdbStructure,
+        native: &'a PdbStructure,
         a: &str,
         b: &str,
         options: &DockQOptions,
     ) -> Rc<NativePair> {
-        Rc::clone(
-            self.native_pair
-                .entry(sorted_pair(a, b))
-                .or_insert_with(|| {
-                    let contacts =
-                        contacts::find_interface_contacts(native, a, b, options.contact_threshold);
-                    // Not needed when there are no contacts: the interface is not scored.
-                    let interface_residues = if contacts.is_empty() {
-                        HashSet::new()
-                    } else {
-                        contacts::find_interface_residues(native, a, b, options.interface_threshold)
-                    };
-                    Rc::new(NativePair {
-                        contacts,
-                        interface_residues,
-                    })
-                }),
-        )
+        let key = sorted_pair(a, b);
+        if let Some(pair) = self.native_pair.get(&key) {
+            return Rc::clone(pair);
+        }
+        let atoms_a = chain_atoms(&mut self.native_atoms, native, a);
+        let atoms_b = chain_atoms(&mut self.native_atoms, native, b);
+        let contacts = contacts::contacts_between(&atoms_a, &atoms_b, options.contact_threshold);
+        // Not needed when there are no contacts: the interface is not scored.
+        let interface_residues = if contacts.is_empty() {
+            HashSet::new()
+        } else {
+            contacts::interface_residues_between(&atoms_a, &atoms_b, options.interface_threshold)
+        };
+        let pair = Rc::new(NativePair {
+            contacts,
+            interface_residues,
+        });
+        self.native_pair.insert(key, Rc::clone(&pair));
+        pair
     }
 
     fn model_pair(
         &mut self,
-        model: &PdbStructure,
+        model: &'a PdbStructure,
         a: &str,
         b: &str,
         options: &DockQOptions,
     ) -> Rc<ModelPair> {
-        Rc::clone(self.model_pair.entry(sorted_pair(a, b)).or_insert_with(|| {
-            Rc::new(ModelPair {
-                contacts: contacts::find_interface_contacts(model, a, b, options.contact_threshold),
-                num_clashes: contacts::count_clashes(model, a, b),
-            })
-        }))
+        let key = sorted_pair(a, b);
+        if let Some(pair) = self.model_pair.get(&key) {
+            return Rc::clone(pair);
+        }
+        let atoms_a = chain_atoms(&mut self.model_atoms, model, a);
+        let atoms_b = chain_atoms(&mut self.model_atoms, model, b);
+        let pair = Rc::new(ModelPair {
+            contacts: contacts::contacts_between(&atoms_a, &atoms_b, options.contact_threshold),
+            num_clashes: contacts::clashes_between(&atoms_a, &atoms_b),
+        });
+        self.model_pair.insert(key, Rc::clone(&pair));
+        pair
     }
 
     fn residue_mapping(
@@ -311,13 +353,13 @@ impl InterfaceCache {
     }
 }
 
-fn interface_dockq(
-    model: &PdbStructure,
-    native: &PdbStructure,
+fn interface_dockq<'a>(
+    model: &'a PdbStructure,
+    native: &'a PdbStructure,
     model_chains: (&str, &str),
     native_chains: (&str, &str),
     options: &DockQOptions,
-    cache: &mut InterfaceCache,
+    cache: &mut InterfaceCache<'a>,
 ) -> Result<InterfaceResult, PdbError> {
     let native_pair = cache.native_pair(native, native_chains.0, native_chains.1, options);
     if native_pair.contacts.is_empty() {
@@ -345,16 +387,16 @@ fn interface_dockq(
     );
 
     let irmsd = metrics::compute_irmsd(
-        model,
-        native,
+        &mut cache.model_backbones,
+        &mut cache.native_backbones,
         &native_pair.interface_residues,
         &residue_mapping,
     )
     .unwrap_or(f64::INFINITY);
 
     let lrmsd = metrics::compute_lrmsd(
-        model,
-        native,
+        &mut cache.model_backbones,
+        &mut cache.native_backbones,
         native_chains.0,
         native_chains.1,
         &residue_mapping,
@@ -389,7 +431,7 @@ fn best_automatic_mapping(
     options: &DockQOptions,
 ) -> Result<DockQResult, PdbError> {
     let candidates = chain_mapping::candidate_chain_mappings(model, native)?;
-    let mut cache = InterfaceCache::default();
+    let mut cache = InterfaceCache::new(model, native);
     let mut best: Option<(f64, DockQResult)> = None;
     let mut last_error = None;
 
@@ -416,12 +458,12 @@ fn best_automatic_mapping(
 }
 
 /// Compute DockQ for all interfaces in a complex.
-fn compute_all_interfaces(
-    model: &PdbStructure,
-    native: &PdbStructure,
+fn compute_all_interfaces<'a>(
+    model: &'a PdbStructure,
+    native: &'a PdbStructure,
     mapping: &[(String, String)],
     options: &DockQOptions,
-    cache: &mut InterfaceCache,
+    cache: &mut InterfaceCache<'a>,
 ) -> Result<DockQResult, PdbError> {
     // Find all native chain pairs that have interface contacts
     let native_chain_ids: Vec<&str> = mapping.iter().map(|(_, n)| n.as_str()).collect();
@@ -562,7 +604,7 @@ impl PdbStructure {
     ) -> Result<DockQResult, PdbError> {
         // One position per atom: see `PdbStructure::primary_conformer`.
         let (model, native) = (self.primary_conformer_cow(), native.primary_conformer_cow());
-        let mut cache = InterfaceCache::default();
+        let mut cache = InterfaceCache::new(&model, &native);
         match &options.chain_mapping {
             ChainMappingStrategy::Auto => best_automatic_mapping(&model, &native, &options),
             ChainMappingStrategy::Explicit(mapping) => {
