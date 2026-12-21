@@ -2,6 +2,50 @@
 //! position without testing every pair. Internal to the crate.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// A fast hash for cell keys. The standard hasher is built to withstand
+/// chosen keys, which costs more than the distance tests it saves here; cell
+/// keys come from coordinates and are looked up 27 times per search.
+#[derive(Default)]
+pub(crate) struct CellHasher(u64);
+
+impl CellHasher {
+    #[inline]
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl Hasher for CellHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut chunks = bytes.chunks_exact(8);
+        for chunk in &mut chunks {
+            self.add(u64::from_ne_bytes(
+                chunk.try_into().expect("a chunk of 8 bytes"),
+            ));
+        }
+        for &byte in chunks.remainder() {
+            self.add(u64::from(byte));
+        }
+    }
+
+    #[inline]
+    fn write_usize(&mut self, word: usize) {
+        self.add(word as u64);
+    }
+
+    #[inline]
+    fn finish(&self) -> u64 {
+        // The table takes its bucket from the low bits and its tag from the
+        // high bits: mix both halves into each other.
+        let mixed = self.0 ^ (self.0 >> 32);
+        mixed.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    }
+}
+
+type Cells = HashMap<[i64; 3], Vec<usize>, BuildHasherDefault<CellHasher>>;
 
 /// Point indices filed by the cell their position falls in.
 ///
@@ -11,7 +55,7 @@ use std::collections::HashMap;
 /// given, but the order between cells is not specified.
 pub(crate) struct CellGrid {
     cell: f64,
-    cells: HashMap<[i64; 3], Vec<usize>>,
+    cells: Cells,
 }
 
 impl CellGrid {
@@ -29,7 +73,7 @@ impl CellGrid {
         // Slightly larger than the cutoff, so that rounding in the division
         // cannot put two points within the cutoff more than one cell apart.
         let cell = cutoff * 1.000_001;
-        let mut cells: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+        let mut cells = Cells::default();
         for (index, position) in points {
             if position.iter().any(|c| !c.is_finite()) {
                 return None;
@@ -54,19 +98,12 @@ impl CellGrid {
             return;
         }
         let [x, y, z] = Self::key(self.cell, position);
-        let around = |c: i64| {
-            let mut cells = vec![c];
-            if let Some(below) = c.checked_sub(1) {
-                cells.push(below);
-            }
-            if let Some(above) = c.checked_add(1) {
-                cells.push(above);
-            }
-            cells
-        };
-        for &cx in &around(x) {
-            for &cy in &around(y) {
-                for &cz in &around(z) {
+        // The cell itself and its neighbours; at the ends of the range of
+        // `i64` there is no cell beyond.
+        let around = |c: i64| [Some(c), c.checked_sub(1), c.checked_add(1)];
+        for cx in around(x).into_iter().flatten() {
+            for cy in around(y).into_iter().flatten() {
+                for cz in around(z).into_iter().flatten() {
                     if let Some(indices) = self.cells.get(&[cx, cy, cz]) {
                         indices.iter().for_each(|&index| visit(index));
                     }
@@ -231,5 +268,40 @@ mod tests {
         assert!(Region::around([[0.0; 3], [f64::NAN, 0.0, 0.0]], 5.0).contains(&anywhere));
         assert!(!Region::around([], 5.0).contains(&[0.0; 3]));
         assert!(!Region::around([[0.0; 3]], 5.0).contains(&[f64::NAN, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn cell_hashes_are_spread_out() {
+        use std::hash::BuildHasher;
+        let build = BuildHasherDefault::<CellHasher>::default();
+        let mut full = std::collections::HashSet::new();
+        let mut low = std::collections::HashSet::new();
+        let mut high = std::collections::HashSet::new();
+        let side = 40i64;
+        for x in -side / 2..side / 2 {
+            for y in -side / 2..side / 2 {
+                for z in -side / 2..side / 2 {
+                    let hash = build.hash_one([x, y, z]);
+                    full.insert(hash);
+                    low.insert(hash & 0xffff);
+                    high.insert(hash >> 57);
+                }
+            }
+        }
+        // 64,000 neighbouring cells: no two share a hash, and the bits the
+        // table uses (the lowest for the bucket, the highest 7 for the tag)
+        // take nearly all their values.
+        assert_eq!(full.len(), (side * side * side) as usize);
+        assert!(low.len() > 35_000, "{} of 65,536 buckets used", low.len());
+        assert_eq!(high.len(), 128);
+
+        // Bytes that do not fill a word of eight are hashed too.
+        let hash = |bytes: &[u8]| {
+            let mut hasher = CellHasher::default();
+            hasher.write(bytes);
+            hasher.finish()
+        };
+        assert_ne!(hash(&[1, 2, 3]), hash(&[1, 2, 4]));
+        assert_ne!(hash(&[7; 9]), hash(&[7; 10]));
     }
 }
