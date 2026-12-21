@@ -710,6 +710,16 @@ Reading one file on one core (`validation/run_benchmark.py`, results in `validat
 - mmCIF: pdbrust is about 1.5x faster than gemmi, 2-3x faster than pdbtbx, 6-10x faster than Biotite, 19-34x faster than Biopython
 - A CIF table (`core::mmcif::Category`) keeps its values in one text buffer with value offsets, not one `String` per value; that is where the mmCIF speed comes from. Reach values through `rows()`, `row()`, `value()`, `get_column()`
 
+Analyses, from files to result on one core (`validation/run_benchmark_analysis.py`, `results/perf-analysis-pair-search`):
+- DSSP: 0.85 ms (1CRN), 7.6 ms (4HHB), 101 ms (1AON); the mkdssp command takes 1.2-2.1 s
+- lDDT all atoms: 9-16x faster than OpenStructure's `lDDTScorer`; DockQ: 2.2x faster than DockQ v2 on a small pair, equal on a large one
+- DSSP hydrogen bonds, the bridge search and lDDT find neighbours through `spatial::CellGrid` (crate-internal); do not add loops over all pairs of residues or atoms
+
+Many gzip-compressed files (`validation/run_benchmark_many.py`, `results/main-a062d4e`):
+- `.pdb.gz`: gemmi is about 2x faster than pdbrust at every core count (decompression is a weak spot)
+- `.cif.gz`: pdbrust is 1.2x (1 core) to 1.8x (64 cores) faster than gemmi
+- `pdbrust::parallel` on 64 cores: 23x (PDB) and 26x (mmCIF) the one-core speed
+
 Do not quote speed numbers that are not in `validation/results/`.
 
 ### Whole-archive comparison with gemmi

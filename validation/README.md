@@ -22,6 +22,7 @@ README, the documentation or a publication should come from a file under `result
 | Ligand pose checks | PoseBusters | `run_posebusters.py` | available |
 | Protein-ligand interactions | PLIP | `run_plip.py` | available |
 | Speed of reading files | gemmi, pdbtbx, Biotite, Biopython | `run_benchmark.py` (needs `tools/bench_parse`) | available |
+| Speed of reading many compressed files, 1 to 64 cores | gemmi | `run_benchmark_many.py` (needs `tools/bench_parse`) | available |
 | Speed of the analyses (DSSP, lDDT, DockQ) | mkdssp, OpenStructure, DockQ v2 | `run_benchmark_analysis.py` | available |
 
 ## Running the parser comparison
@@ -158,4 +159,15 @@ the script and in the report. About 12 minutes.
 
 ```bash
 validation/.venv/bin/python validation/run_benchmark_analysis.py --label <label>
+```
+
+## Running the many-files benchmark
+
+Times reading the gzip-compressed files of the parser manifest (run `run_parser.py` first to download them) with
+pdbrust and gemmi on 1, 2, 4, ... 64 cores: pdbrust from Rust on threads, pdbrust and gemmi from Python in worker
+processes. About 25 minutes on a 64-core machine.
+
+```bash
+(cd validation/tools/bench_parse && cargo build --release)
+validation/.venv/bin/python validation/run_benchmark_many.py --label <label>
 ```
