@@ -1,0 +1,14 @@
+{
+  "component": "benchmark_many",
+  "label": "perf-pdb-reader",
+  "pdbrust_git": "v0.7.1-35-g2233697-dirty",
+  "gemmi": "0.7.5",
+  "python": "3.11.14",
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "cpu": "AMD EPYC 7713 64-Core Processor",
+  "kernel": "5.14.0-687.54.1.el9_8.x86_64",
+  "physical_cores": 64,
+  "repetitions": 3,
+  "manifest": "parser_v1.tsv",
+  "date": "2026-12-21"
+}
