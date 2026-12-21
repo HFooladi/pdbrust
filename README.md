@@ -621,19 +621,19 @@ milliseconds). mkdssp is a program, so its time is that of the whole command.
 
 | Analysis | Input | pdbrust | Reference tool |
 |---|---|---|---|
-| Secondary structure | 1CRN (46 residues) | 0.854 | mkdssp 4.6.1: 1151 |
-| Secondary structure | 4HHB (574 residues) | 7.57 | mkdssp 4.6.1: 1238 |
-| Secondary structure | 1AON (8,015 residues) | 101 | mkdssp 4.6.1: 2062 |
-| lDDT, all atoms | 1CRN | 1.65 | OpenStructure 2.12.0: 22.8 |
-| lDDT, all atoms | 4HHB | 44.8 | OpenStructure 2.12.0: 430 |
-| lDDT, all atoms | 1AON | 657 | OpenStructure 2.12.0: 10824 |
-| DockQ, one interface | two chains of 4HHB | 12.1 | DockQ 2.1.3: 27.1 |
-| DockQ, one interface | two chains of 1AON | 122 | DockQ 2.1.3: 132 |
+| Secondary structure | 1CRN (46 residues) | 0.674 | mkdssp 4.6.1: 1146 |
+| Secondary structure | 4HHB (574 residues) | 6.92 | mkdssp 4.6.1: 1255 |
+| Secondary structure | 1AON (8,015 residues) | 92.7 | mkdssp 4.6.1: 2058 |
+| lDDT, all atoms | 1CRN | 1.3 | OpenStructure 2.12.0: 19.8 |
+| lDDT, all atoms | 4HHB | 41.3 | OpenStructure 2.12.0: 432 |
+| lDDT, all atoms | 1AON | 617 | OpenStructure 2.12.0: 10814 |
+| DockQ, one interface | two chains of 4HHB | 4.73 | DockQ 2.1.3: 30.1 |
+| DockQ, one interface | two chains of 1AON | 17.6 | DockQ 2.1.3: 136 |
 
 The tools do not do exactly the same work: mkdssp also computes solvent accessibility and writes an annotated file,
 and its time includes starting the program. The lDDT and DockQ models are synthetic (noise added to the entry, or a
 chain moved as a rigid body), and both tools return the same scores on them. Details and the times of whole commands:
-[`validation/results/perf-analysis-pair-search/benchmark_analysis_summary.md`](validation/results/perf-analysis-pair-search/benchmark_analysis_summary.md),
+[`validation/results/perf-cell-grid-lookup/benchmark_analysis_summary.md`](validation/results/perf-cell-grid-lookup/benchmark_analysis_summary.md),
 written by `validation/run_benchmark_analysis.py`.
 
 ### Many compressed files, one and several cores

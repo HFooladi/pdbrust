@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use crate::core::PdbStructure;
 use crate::records::Atom;
+use crate::spatial::{CellGrid, Region};
 
 /// A residue key for contact identification: (chain_id, residue_seq, insertion code).
 ///
@@ -41,80 +42,92 @@ pub struct ContactResult {
 ///
 /// A contact exists when any pair of heavy atoms from residues in different
 /// chains are within the distance threshold.
+#[cfg(test)]
 pub fn find_interface_contacts(
     structure: &PdbStructure,
     chain_a: &str,
     chain_b: &str,
     threshold: f64,
 ) -> HashSet<ContactPair> {
-    let threshold_sq = threshold * threshold;
+    contacts_between(
+        &chain_heavy_atoms(structure, chain_a),
+        &chain_heavy_atoms(structure, chain_b),
+        threshold,
+    )
+}
 
-    let atoms_a: Vec<&Atom> = structure
-        .atoms
-        .iter()
-        .filter(|a| a.chain_id == chain_a && !a.is_hetatm && !is_hydrogen(a))
-        .collect();
+/// The same for the heavy polymer atoms of two chains, already collected.
+pub(crate) fn contacts_between(
+    atoms_a: &[&Atom],
+    atoms_b: &[&Atom],
+    threshold: f64,
+) -> HashSet<ContactPair> {
+    // Residues are numbered, so that a pair of residues costs one small
+    // entry however many of their atoms are close.
+    let (keys_a, residue_a) = number_residues(atoms_a);
+    let (keys_b, residue_b) = number_residues(atoms_b);
+    let mut pairs: HashSet<(usize, usize)> = HashSet::new();
+    for_each_pair_within(atoms_a, atoms_b, threshold, |a, b| {
+        pairs.insert((residue_a[a], residue_b[b]));
+    });
 
-    let atoms_b: Vec<&Atom> = structure
-        .atoms
-        .iter()
-        .filter(|a| a.chain_id == chain_b && !a.is_hetatm && !is_hydrogen(a))
-        .collect();
-
-    let mut contacts = HashSet::new();
-
-    for atom_a in &atoms_a {
-        for atom_b in &atoms_b {
-            let dx = atom_a.x - atom_b.x;
-            let dy = atom_a.y - atom_b.y;
-            let dz = atom_a.z - atom_b.z;
-            let dist_sq = dx * dx + dy * dy + dz * dz;
-
-            if dist_sq < threshold_sq {
-                let key_a = residue_key(atom_a);
-                let key_b = residue_key(atom_b);
-                // Normalize order: smaller chain first
-                let pair = if key_a <= key_b {
-                    (key_a, key_b)
-                } else {
-                    (key_b, key_a)
-                };
-                contacts.insert(pair);
+    pairs
+        .into_iter()
+        .map(|(a, b)| {
+            let key_a = keys_a[a].clone();
+            let key_b = keys_b[b].clone();
+            // Normalize order: smaller chain first
+            if key_a <= key_b {
+                (key_a, key_b)
+            } else {
+                (key_b, key_a)
             }
-        }
-    }
+        })
+        .collect()
+}
 
-    contacts
+/// The distinct residues of the atoms, and for each atom the index of its
+/// residue among them.
+fn number_residues(atoms: &[&Atom]) -> (Vec<ResidueKey>, Vec<usize>) {
+    let mut keys: Vec<ResidueKey> = Vec::new();
+    let mut numbers: std::collections::HashMap<ResidueKey, usize> =
+        std::collections::HashMap::new();
+    let mut of_atom = Vec::with_capacity(atoms.len());
+    let mut previous: Option<(&Atom, usize)> = None;
+    for atom in atoms {
+        let number = match previous {
+            // The usual case: the atom follows another of the same residue.
+            Some((last, number))
+                if last.residue_seq == atom.residue_seq
+                    && last.ins_code == atom.ins_code
+                    && last.chain_id == atom.chain_id =>
+            {
+                number
+            }
+            _ => *numbers.entry(residue_key(atom)).or_insert_with(|| {
+                keys.push(residue_key(atom));
+                keys.len() - 1
+            }),
+        };
+        of_atom.push(number);
+        previous = Some((atom, number));
+    }
+    (keys, of_atom)
 }
 
 /// Count atomic clashes (atom pairs closer than 2.0 A) at an interface.
+#[cfg(test)]
 pub fn count_clashes(structure: &PdbStructure, chain_a: &str, chain_b: &str) -> usize {
-    let clash_threshold_sq = 2.0 * 2.0;
+    clashes_between(
+        &chain_heavy_atoms(structure, chain_a),
+        &chain_heavy_atoms(structure, chain_b),
+    )
+}
 
-    let atoms_a: Vec<&Atom> = structure
-        .atoms
-        .iter()
-        .filter(|a| a.chain_id == chain_a && !a.is_hetatm && !is_hydrogen(a))
-        .collect();
-
-    let atoms_b: Vec<&Atom> = structure
-        .atoms
-        .iter()
-        .filter(|a| a.chain_id == chain_b && !a.is_hetatm && !is_hydrogen(a))
-        .collect();
-
+/// The same for the heavy polymer atoms of two chains, already collected.
+pub(crate) fn clashes_between(atoms_a: &[&Atom], atoms_b: &[&Atom]) -> usize {
     let mut count = 0;
-    for atom_a in &atoms_a {
-        for atom_b in &atoms_b {
-            let dx = atom_a.x - atom_b.x;
-            let dy = atom_a.y - atom_b.y;
-            let dz = atom_a.z - atom_b.z;
-            let dist_sq = dx * dx + dy * dy + dz * dz;
-            if dist_sq < clash_threshold_sq {
-                count += 1;
-            }
-        }
-    }
+    for_each_pair_within(atoms_a, atoms_b, 2.0, |_, _| count += 1);
     count
 }
 
@@ -184,43 +197,114 @@ pub fn compare_contacts(
 }
 
 /// Find interface residues: residues from one chain within a distance of another chain.
+#[cfg(test)]
 pub fn find_interface_residues(
     structure: &PdbStructure,
     chain_a: &str,
     chain_b: &str,
     threshold: f64,
 ) -> HashSet<ResidueKey> {
+    interface_residues_between(
+        &chain_heavy_atoms(structure, chain_a),
+        &chain_heavy_atoms(structure, chain_b),
+        threshold,
+    )
+}
+
+/// The same for the heavy polymer atoms of two chains, already collected.
+pub(crate) fn interface_residues_between(
+    atoms_a: &[&Atom],
+    atoms_b: &[&Atom],
+    threshold: f64,
+) -> HashSet<ResidueKey> {
+    // Atoms are marked first; the residues of the marked atoms are collected
+    // afterwards, once per atom and not once per pair.
+    let mut marked_a = vec![false; atoms_a.len()];
+    let mut marked_b = vec![false; atoms_b.len()];
+    for_each_pair_within(atoms_a, atoms_b, threshold, |a, b| {
+        marked_a[a] = true;
+        marked_b[b] = true;
+    });
+
+    let marked = |atoms: &[&Atom], marks: Vec<bool>| -> Vec<ResidueKey> {
+        atoms
+            .iter()
+            .zip(marks)
+            .filter(|(_, mark)| *mark)
+            .map(|(atom, _)| residue_key(atom))
+            .collect()
+    };
+    let mut interface_residues: HashSet<ResidueKey> = HashSet::new();
+    interface_residues.extend(marked(atoms_a, marked_a));
+    interface_residues.extend(marked(atoms_b, marked_b));
+    interface_residues
+}
+
+/// The polymer atoms of a chain that are not hydrogens.
+pub(crate) fn chain_heavy_atoms<'a>(structure: &'a PdbStructure, chain: &str) -> Vec<&'a Atom> {
+    structure
+        .atoms
+        .iter()
+        .filter(|a| a.chain_id == chain && !a.is_hetatm && !is_hydrogen(a))
+        .collect()
+}
+
+/// Number of atom pairs from which the search goes through a grid; below it,
+/// testing every pair is faster than building the grid.
+const GRID_FROM_PAIRS: usize = 50_000;
+
+/// Calls `visit` with the indices of every atom of `atoms_a` and atom of
+/// `atoms_b` that are closer than `threshold`, in no particular order.
+fn for_each_pair_within(
+    atoms_a: &[&Atom],
+    atoms_b: &[&Atom],
+    threshold: f64,
+    mut visit: impl FnMut(usize, usize),
+) {
     let threshold_sq = threshold * threshold;
+    let position = |atom: &Atom| [atom.x, atom.y, atom.z];
+    let mut test = |a: usize, b: usize| {
+        let dx = atoms_a[a].x - atoms_b[b].x;
+        let dy = atoms_a[a].y - atoms_b[b].y;
+        let dz = atoms_a[a].z - atoms_b[b].z;
+        if dx * dx + dy * dy + dz * dz < threshold_sq {
+            visit(a, b);
+        }
+    };
 
-    let atoms_a: Vec<&Atom> = structure
-        .atoms
-        .iter()
-        .filter(|a| a.chain_id == chain_a && !a.is_hetatm && !is_hydrogen(a))
+    // Only atoms inside the other chain's box, widened by the threshold, can
+    // be part of a pair. For chains that are far apart nothing is left.
+    let around_b = Region::around(atoms_b.iter().map(|b| position(b)), threshold);
+    let near_a: Vec<usize> = (0..atoms_a.len())
+        .filter(|&a| around_b.contains(&position(atoms_a[a])))
+        .collect();
+    let around_a = Region::around(near_a.iter().map(|&a| position(atoms_a[a])), threshold);
+    let near_b: Vec<usize> = (0..atoms_b.len())
+        .filter(|&b| around_a.contains(&position(atoms_b[b])))
         .collect();
 
-    let atoms_b: Vec<&Atom> = structure
-        .atoms
-        .iter()
-        .filter(|a| a.chain_id == chain_b && !a.is_hetatm && !is_hydrogen(a))
-        .collect();
-
-    let mut interface_residues = HashSet::new();
-
-    for atom_a in &atoms_a {
-        for atom_b in &atoms_b {
-            let dx = atom_a.x - atom_b.x;
-            let dy = atom_a.y - atom_b.y;
-            let dz = atom_a.z - atom_b.z;
-            let dist_sq = dx * dx + dy * dy + dz * dz;
-
-            if dist_sq < threshold_sq {
-                interface_residues.insert(residue_key(atom_a));
-                interface_residues.insert(residue_key(atom_b));
+    let grid = if near_a.len().saturating_mul(near_b.len()) >= GRID_FROM_PAIRS {
+        CellGrid::new(
+            near_b.iter().map(|&b| (b, position(atoms_b[b]))),
+            threshold.abs(),
+        )
+    } else {
+        None
+    };
+    match grid {
+        Some(grid) => {
+            for a in near_a {
+                grid.for_each_near(&position(atoms_a[a]), |b| test(a, b));
+            }
+        }
+        None => {
+            for a in near_a {
+                for &b in &near_b {
+                    test(a, b);
+                }
             }
         }
     }
-
-    interface_residues
 }
 
 fn is_hydrogen(atom: &Atom) -> bool {
@@ -319,5 +403,93 @@ mod tests {
         assert!(iface.contains(&("B".to_string(), 1, None)));
         // B:2 is 20 A away from everything in A
         assert!(!iface.contains(&("B".to_string(), 2, None)));
+    }
+
+    /// The searches give what testing every pair of atoms gives, whether the
+    /// chains overlap, touch or are far apart, with and without the grid.
+    #[test]
+    fn test_pair_search_equals_testing_every_pair() {
+        let mut state = 5u64;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        // (atoms per chain, side of each chain's box, offset of chain B)
+        for (count, side, offset) in [
+            (60, 15.0, 0.0),
+            (60, 15.0, 14.0),
+            (60, 15.0, 80.0),
+            (900, 30.0, 0.0),
+            (900, 30.0, 25.0),
+            (900, 30.0, 36.0),
+        ] {
+            let mut structure = PdbStructure::new();
+            for (chain, shift) in [("A", 0.0), ("B", offset)] {
+                for i in 0..count {
+                    let mut atom = make_atom(
+                        i,
+                        "CA",
+                        chain,
+                        i / 5,
+                        next() * side + shift,
+                        next() * side,
+                        next() * side,
+                    );
+                    if i % 17 == 0 {
+                        atom.element = "H".to_string();
+                    }
+                    structure.atoms.push(atom);
+                }
+            }
+            let heavy = |chain: &str| -> Vec<&Atom> {
+                structure
+                    .atoms
+                    .iter()
+                    .filter(|a| a.chain_id == chain && a.element != "H")
+                    .collect()
+            };
+            let (atoms_a, atoms_b) = (heavy("A"), heavy("B"));
+            let pairs_within = |threshold: f64| -> Vec<(&Atom, &Atom)> {
+                let mut pairs = Vec::new();
+                for a in &atoms_a {
+                    for b in &atoms_b {
+                        let d2 = (a.x - b.x).powi(2) + (a.y - b.y).powi(2) + (a.z - b.z).powi(2);
+                        if d2 < threshold * threshold {
+                            pairs.push((*a, *b));
+                        }
+                    }
+                }
+                pairs
+            };
+
+            for threshold in [5.0, 10.0] {
+                let expected = pairs_within(threshold);
+                let contacts: HashSet<ContactPair> = expected
+                    .iter()
+                    .map(|(a, b)| (residue_key(a), residue_key(b)))
+                    .collect();
+                assert_eq!(
+                    find_interface_contacts(&structure, "A", "B", threshold),
+                    contacts
+                );
+                let residues: HashSet<ResidueKey> = expected
+                    .iter()
+                    .flat_map(|(a, b)| [residue_key(a), residue_key(b)])
+                    .collect();
+                assert_eq!(
+                    find_interface_residues(&structure, "A", "B", threshold),
+                    residues
+                );
+                if offset < side {
+                    assert!(!expected.is_empty());
+                }
+            }
+            assert_eq!(count_clashes(&structure, "A", "B"), pairs_within(2.0).len());
+            if offset == 0.0 {
+                assert!(count_clashes(&structure, "A", "B") > 0);
+            }
+        }
     }
 }

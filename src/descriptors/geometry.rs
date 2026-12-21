@@ -102,22 +102,7 @@ impl PdbStructure {
             return 0.0;
         }
 
-        let mut max_dist_sq = 0.0f64;
-
-        for i in 0..ca_coords.len() {
-            for j in (i + 1)..ca_coords.len() {
-                let (x1, y1, z1) = ca_coords[i];
-                let (x2, y2, z2) = ca_coords[j];
-
-                let dist_sq = (x2 - x1).powi(2) + (y2 - y1).powi(2) + (z2 - z1).powi(2);
-
-                if dist_sq > max_dist_sq {
-                    max_dist_sq = dist_sq;
-                }
-            }
-        }
-
-        max_dist_sq.sqrt()
+        largest_squared_distance(&ca_coords).sqrt()
     }
 
     /// Estimate secondary structure content based on Cα-Cα distances.
@@ -367,6 +352,89 @@ impl PdbStructure {
     }
 }
 
+/// Squared distance between two points, as `max_ca_distance` has always
+/// computed it.
+#[inline]
+fn squared_distance(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
+    (b.0 - a.0).powi(2) + (b.1 - a.1).powi(2) + (b.2 - a.2).powi(2)
+}
+
+/// The largest squared distance between two of the points, 0 for fewer than
+/// two.
+///
+/// Two points cannot be farther apart than the sum of their distances from
+/// the centre. The points are taken from the outermost inwards, and a point
+/// is compared only with those far enough out for the pair to beat the best
+/// found so far; for a compact structure that is a small part of all pairs.
+/// The value is the same as from testing every pair.
+fn largest_squared_distance(points: &[(f64, f64, f64)]) -> f64 {
+    let every_pair = || {
+        let mut largest = 0.0_f64;
+        for (i, a) in points.iter().enumerate() {
+            for b in &points[i + 1..] {
+                let distance_sq = squared_distance(*a, *b);
+                if distance_sq > largest {
+                    largest = distance_sq;
+                }
+            }
+        }
+        largest
+    };
+    // Few points, or a coordinate that is not a number: test every pair.
+    if points.len() < 64
+        || points
+            .iter()
+            .any(|p| !(p.0.is_finite() && p.1.is_finite() && p.2.is_finite()))
+    {
+        return every_pair();
+    }
+
+    let n = points.len() as f64;
+    let centre = (
+        points.iter().map(|p| p.0).sum::<f64>() / n,
+        points.iter().map(|p| p.1).sum::<f64>() / n,
+        points.iter().map(|p| p.2).sum::<f64>() / n,
+    );
+    // (distance from the centre, point), outermost first.
+    let mut outward: Vec<(f64, (f64, f64, f64))> = points
+        .iter()
+        .map(|p| (squared_distance(centre, *p).sqrt(), *p))
+        .collect();
+    if outward.iter().any(|(reach, _)| !reach.is_finite()) {
+        return every_pair();
+    }
+    outward.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+    // A pair is skipped only when the sum of the two distances from the
+    // centre is below the best distance by more than rounding can explain:
+    // a relative margin, and an absolute one that grows with the size of the
+    // coordinates (far from the origin, differences of coordinates lose
+    // digits).
+    const MARGIN: f64 = 1.0 + 1e-9;
+    let size = points.iter().fold(0.0_f64, |m, p| {
+        m.max(p.0.abs()).max(p.1.abs()).max(p.2.abs())
+    });
+    let slack = 1e-12 * size;
+    let mut largest = 0.0_f64;
+    let mut largest_root = 0.0_f64;
+    for (i, (reach_a, a)) in outward.iter().enumerate() {
+        if (reach_a + reach_a) * MARGIN + slack < largest_root {
+            break;
+        }
+        for (reach_b, b) in &outward[i + 1..] {
+            if (reach_a + reach_b) * MARGIN + slack < largest_root {
+                break;
+            }
+            let distance_sq = squared_distance(*a, *b);
+            if distance_sq > largest {
+                largest = distance_sq;
+                largest_root = distance_sq.sqrt();
+            }
+        }
+    }
+    largest
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -573,5 +641,87 @@ mod tests {
         assert_eq!(structure.secondary_structure_ratio(), 0.0);
         assert_eq!(structure.compactness_index(), 0.0);
         assert_eq!(structure.ca_density(), 0.0);
+    }
+
+    /// The pruned search gives exactly the value of testing every pair.
+    #[test]
+    fn test_largest_distance_equals_testing_every_pair() {
+        let mut state = 3u64;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let every_pair = |points: &[(f64, f64, f64)]| {
+            let mut largest = 0.0_f64;
+            for i in 0..points.len() {
+                for j in (i + 1)..points.len() {
+                    largest = largest.max(squared_distance(points[i], points[j]));
+                }
+            }
+            largest
+        };
+        let mut clouds: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+        // A ball, a rod, a flat sheet, a shell (every point equally far from
+        // the centre), and a ball far from the origin.
+        clouds.push(
+            (0..500)
+                .map(|_| (next() * 40.0, next() * 40.0, next() * 40.0))
+                .collect(),
+        );
+        clouds.push(
+            (0..500)
+                .map(|_| (next() * 300.0, next() * 5.0, next() * 5.0))
+                .collect(),
+        );
+        clouds.push(
+            (0..500)
+                .map(|_| (next() * 80.0, next() * 80.0, next()))
+                .collect(),
+        );
+        clouds.push(
+            (0..500)
+                .map(|_| {
+                    let (u, v) = (next() * std::f64::consts::TAU, next() * 2.0 - 1.0);
+                    let w = (1.0 - v * v).sqrt();
+                    (50.0 * w * u.cos(), 50.0 * w * u.sin(), 50.0 * v)
+                })
+                .collect(),
+        );
+        clouds.push(
+            (0..500)
+                .map(|_| {
+                    (
+                        1e6 + next() * 30.0,
+                        -1e6 + next() * 30.0,
+                        1e6 + next() * 30.0,
+                    )
+                })
+                .collect(),
+        );
+        clouds.push(
+            (0..500)
+                .map(|_| (1e12 + next() * 30.0, next() * 30.0, -1e12 + next() * 30.0))
+                .collect(),
+        );
+        // The same point many times, and two points among copies of one.
+        clouds.push(vec![(1.0, 2.0, 3.0); 100]);
+        let mut two = vec![(1.0, 2.0, 3.0); 100];
+        two.push((4.0, 6.0, 3.0));
+        clouds.push(two);
+        // Fewer points than the pruned search starts at.
+        clouds.push((0..10).map(|_| (next(), next(), next())).collect());
+        for cloud in &clouds {
+            assert_eq!(largest_squared_distance(cloud), every_pair(cloud));
+        }
+        assert_eq!(largest_squared_distance(&clouds[7]), 25.0);
+
+        // Coordinates that are not numbers are passed over, as before.
+        let mut broken = clouds[0].clone();
+        broken[7].0 = f64::NAN;
+        assert_eq!(largest_squared_distance(&broken), every_pair(&broken));
+        broken[9].1 = f64::INFINITY;
+        assert_eq!(largest_squared_distance(&broken), f64::INFINITY);
     }
 }
