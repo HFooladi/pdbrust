@@ -710,9 +710,9 @@ Reading one file on one core (`validation/run_benchmark.py`, results in `validat
 - mmCIF: pdbrust is about 1.5x faster than gemmi, 2-3x faster than pdbtbx, 6-10x faster than Biotite, 19-34x faster than Biopython
 - A CIF table (`core::mmcif::Category`) keeps its values in one text buffer with value offsets, not one `String` per value; that is where the mmCIF speed comes from. Reach values through `rows()`, `row()`, `value()`, `get_column()`
 
-Analyses, from files to result on one core (`validation/run_benchmark_analysis.py`, `results/perf-dockq-chain-atoms`):
-- DSSP: 0.72 ms (1CRN), 8.9 ms (4HHB), 100 ms (1AON); the mkdssp command takes 1.1-2.1 s
-- lDDT all atoms: 9-16x faster than OpenStructure's `lDDTScorer`; DockQ, one interface: 4-6x faster than DockQ v2
+Analyses, from files to result on one core (`validation/run_benchmark_analysis.py`, `results/perf-cell-grid-lookup`):
+- DSSP: 0.67 ms (1CRN), 6.9 ms (4HHB), 93 ms (1AON); the mkdssp command takes 1.1-2.1 s
+- lDDT all atoms: 10-18x faster than OpenStructure's `lDDTScorer`; DockQ, one interface: 6-8x faster than DockQ v2
 - DSSP hydrogen bonds, the bridge search, lDDT, the ligand pose checks and the DockQ contact searches find neighbours through `spatial::CellGrid` and `spatial::Region` (crate-internal); do not add loops over all pairs of residues or atoms. With few pairs, testing every pair is faster than building a grid: choose by the number of pairs and check small inputs too
 - DockQ results differ in the last digits (below 1e-14) from run to run, because interface residues are collected from a hash set
 
