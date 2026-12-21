@@ -32,16 +32,6 @@ impl Hasher for CellHasher {
     }
 
     #[inline]
-    fn write_u64(&mut self, word: u64) {
-        self.add(word);
-    }
-
-    #[inline]
-    fn write_i64(&mut self, word: i64) {
-        self.add(word as u64);
-    }
-
-    #[inline]
     fn write_usize(&mut self, word: usize) {
         self.add(word as u64);
     }
@@ -304,5 +294,14 @@ mod tests {
         assert_eq!(full.len(), (side * side * side) as usize);
         assert!(low.len() > 35_000, "{} of 65,536 buckets used", low.len());
         assert_eq!(high.len(), 128);
+
+        // Bytes that do not fill a word of eight are hashed too.
+        let hash = |bytes: &[u8]| {
+            let mut hasher = CellHasher::default();
+            hasher.write(bytes);
+            hasher.finish()
+        };
+        assert_ne!(hash(&[1, 2, 3]), hash(&[1, 2, 4]));
+        assert_ne!(hash(&[7; 9]), hash(&[7; 10]));
     }
 }
