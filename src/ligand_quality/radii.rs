@@ -193,6 +193,12 @@ pub fn vdw_radius(element: &str) -> f64 {
     radii_of(element).map_or(DEFAULT_VDW_RADIUS, |row| row.1)
 }
 
+/// The largest van der Waals radius of the table.
+#[cfg(test)]
+pub(crate) fn largest_vdw_radius() -> f64 {
+    RADII.iter().map(|row| row.1).fold(0.0, f64::max)
+}
+
 /// Get the covalent radius for an element.
 ///
 /// Returns RDKit's radius (Cordero et al. 2008) for known elements, or a default

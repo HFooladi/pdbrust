@@ -7,6 +7,11 @@
 use super::clash::{get_volume_radius, is_hydrogen};
 use super::{VOLUME_GRID_SPACING, VOLUME_VDW_SCALING};
 use crate::records::Atom;
+use crate::spatial::CellGrid;
+
+/// Number of ligand atoms from which the search for nearby protein atoms
+/// goes through a grid; below it, testing every ligand atom is faster.
+const GRID_FROM_ATOMS: usize = 512;
 
 /// Reach of the soft shell around an atom, beyond its scaled radius (Å).
 const SHELL_WIDTH: f64 = 0.25;
@@ -221,16 +226,59 @@ pub fn filter_nearby_protein_atoms<'a>(
     cutoff: f64,
 ) -> Vec<&'a Atom> {
     let cutoff_sq = cutoff * cutoff;
+    let within = |prot_atom: &Atom, lig_atom: &Atom| {
+        let dx = prot_atom.x - lig_atom.x;
+        let dy = prot_atom.y - lig_atom.y;
+        let dz = prot_atom.z - lig_atom.z;
+        dx * dx + dy * dy + dz * dz <= cutoff_sq
+    };
+
+    // The box around the ligand atoms, widened by the cutoff and a margin for
+    // rounding. An atom outside it is not within the cutoff of any ligand
+    // atom, and needs no further test.
+    let mut low = [f64::INFINITY; 3];
+    let mut high = [f64::NEG_INFINITY; 3];
+    for atom in ligand_atoms {
+        for (axis, c) in [atom.x, atom.y, atom.z].into_iter().enumerate() {
+            low[axis] = low[axis].min(c);
+            high[axis] = high[axis].max(c);
+        }
+    }
+    let extent = low.iter().chain(&high).fold(0.0_f64, |m, c| m.max(c.abs()));
+    let pad = cutoff.abs() * 1.000_001 + 1e-6 * (1.0 + extent);
+    let in_box = |atom: &Atom| {
+        [atom.x, atom.y, atom.z]
+            .iter()
+            .enumerate()
+            .all(|(axis, c)| *c >= low[axis] - pad && *c <= high[axis] + pad)
+    };
+
+    // With many ligand atoms they are filed in a grid, so that a protein atom
+    // is tested against those around it only.
+    let grid = if ligand_atoms.len() >= GRID_FROM_ATOMS {
+        let points = ligand_atoms
+            .iter()
+            .enumerate()
+            .map(|(i, a)| (i, [a.x, a.y, a.z]));
+        CellGrid::new(points, cutoff)
+    } else {
+        None
+    };
 
     protein_atoms
         .iter()
-        .filter(|prot_atom| {
-            ligand_atoms.iter().any(|lig_atom| {
-                let dx = prot_atom.x - lig_atom.x;
-                let dy = prot_atom.y - lig_atom.y;
-                let dz = prot_atom.z - lig_atom.z;
-                dx * dx + dy * dy + dz * dz <= cutoff_sq
-            })
+        .filter(|prot_atom| in_box(prot_atom))
+        .filter(|prot_atom| match &grid {
+            Some(grid) => {
+                let mut found = false;
+                grid.for_each_near(&[prot_atom.x, prot_atom.y, prot_atom.z], |index| {
+                    found = found || within(prot_atom, ligand_atoms[index]);
+                });
+                found
+            }
+            None => ligand_atoms
+                .iter()
+                .any(|lig_atom| within(prot_atom, lig_atom)),
         })
         .copied()
         .collect()
@@ -374,5 +422,53 @@ mod tests {
         assert!(max.0 > 5.0);
         assert!(min.1 < -3.0);
         assert!(max.1 > 3.0);
+    }
+
+    /// The atoms found through the grid are those found by testing every pair.
+    #[test]
+    fn test_nearby_atoms_equal_testing_every_pair() {
+        let mut state = 7u64;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        // 30 ligand atoms: every one is tested; 600: through the grid.
+        for ligand_count in [30, GRID_FROM_ATOMS + 88] {
+            let ligand: Vec<Atom> = (0..ligand_count as i32)
+                .map(|i| create_test_atom(i, next() * 10.0, next() * 10.0, next() * 10.0, "C"))
+                .collect();
+            let protein: Vec<Atom> = (0..2000)
+                .map(|i| {
+                    let (x, y, z) = (
+                        next() * 60.0 - 25.0,
+                        next() * 60.0 - 25.0,
+                        next() * 60.0 - 25.0,
+                    );
+                    create_test_atom(100 + i, x, y, z, "C")
+                })
+                .collect();
+            let ligand: Vec<&Atom> = ligand.iter().collect();
+            let protein: Vec<&Atom> = protein.iter().collect();
+
+            for cutoff in [0.5, 3.0, 8.0, 200.0, 0.0, f64::INFINITY] {
+                let expected: Vec<i32> = protein
+                    .iter()
+                    .filter(|p| {
+                        ligand.iter().any(|l| {
+                            let (dx, dy, dz) = (p.x - l.x, p.y - l.y, p.z - l.z);
+                            dx * dx + dy * dy + dz * dz <= cutoff * cutoff
+                        })
+                    })
+                    .map(|p| p.serial)
+                    .collect();
+                let found: Vec<i32> = filter_nearby_protein_atoms(&ligand, &protein, cutoff)
+                    .iter()
+                    .map(|p| p.serial)
+                    .collect();
+                assert_eq!(found, expected, "cutoff {cutoff}");
+            }
+        }
     }
 }
