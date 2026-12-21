@@ -8,7 +8,11 @@ use super::overlap::{calculate_volume_overlap, filter_nearby_protein_atoms};
 use super::{MAX_VOLUME_OVERLAP_PCT, WATER_RESIDUES};
 use crate::core::PdbStructure;
 use crate::records::Atom;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+/// Protein atoms farther than this from every ligand atom (A) are left out
+/// of the volume overlap.
+const NEARBY_CUTOFF: f64 = 8.0;
 
 /// Comprehensive report on ligand pose quality.
 ///
@@ -170,11 +174,23 @@ pub fn compute_ligand_pose_report(
     // Build connectivity set from CONECT records
     let connected_pairs = build_connectivity_set(structure);
 
-    // Calculate minimum distance
-    report.min_protein_ligand_distance = find_min_distance(&ligand_atoms, &protein_atoms);
+    // Protein atoms within 8 A of a ligand atom
+    let nearby_protein = filter_nearby_protein_atoms(&ligand_atoms, &protein_atoms, NEARBY_CUTOFF);
+
+    // Calculate minimum distance. A pair at most 8 A apart has its protein
+    // atom among the nearby ones, so the smallest distance is found there
+    // unless it is larger than that.
+    let nearest = find_min_distance(&ligand_atoms, &nearby_protein);
+    report.min_protein_ligand_distance = if nearest <= NEARBY_CUTOFF {
+        nearest
+    } else {
+        find_min_distance(&ligand_atoms, &protein_atoms)
+    };
 
     // Detect protein-ligand clashes
-    report.clashes = detect_clashes(&ligand_atoms, &protein_atoms, &connected_pairs);
+    // (among the nearby atoms: no pair farther apart than 8 A can clash, see
+    // `test_no_clash_beyond_the_nearby_cutoff`)
+    report.clashes = detect_clashes(&ligand_atoms, &nearby_protein, &connected_pairs);
     report.num_clashes = report.clashes.len();
     report.has_protein_clash = !report.clashes.is_empty();
     report.worst_clash_severity = report
@@ -189,10 +205,9 @@ pub fn compute_ligand_pose_report(
     report.num_cofactor_clashes = report.cofactor_clashes.len();
     report.has_cofactor_clash = !report.cofactor_clashes.is_empty();
 
-    // Calculate volume overlap (filter to nearby atoms for efficiency)
-    let nearby_protein = filter_nearby_protein_atoms(&ligand_atoms, &protein_atoms, 8.0);
-    let nearby_refs: Vec<&Atom> = nearby_protein.to_vec();
-    report.protein_volume_overlap_pct = calculate_volume_overlap(&ligand_atoms, &nearby_refs);
+    // Calculate volume overlap (nearby atoms only: no other atom reaches the
+    // ligand's grid points)
+    report.protein_volume_overlap_pct = calculate_volume_overlap(&ligand_atoms, &nearby_protein);
 
     // Determine verdicts
     report.passes_distance_check = !report.has_protein_clash;
@@ -237,10 +252,17 @@ pub fn compute_all_ligand_reports(structure: &PdbStructure) -> Vec<LigandPoseRep
         other => other,
     });
 
-    // Compute reports for each unique ligand instance
+    // One report per ligand instance. The report of a ligand type covers
+    // every copy of it, so it is computed once and repeated for each copy.
+    let mut by_name: HashMap<&str, Option<LigandPoseReport>> = HashMap::new();
     ligand_ids
         .iter()
-        .filter_map(|(name, _chain, _seq)| compute_ligand_pose_report(structure, name))
+        .filter_map(|(name, _chain, _seq)| {
+            by_name
+                .entry(name.as_str())
+                .or_insert_with(|| compute_ligand_pose_report(structure, name))
+                .clone()
+        })
         .collect()
 }
 
@@ -451,5 +473,14 @@ mod tests {
         // Water should not appear as a ligand
         assert_eq!(reports.len(), 1);
         assert_eq!(reports[0].ligand_name, "LIG");
+    }
+
+    /// The clash search looks at protein atoms within `NEARBY_CUTOFF` only,
+    /// which is right as long as no two radii give a larger clash distance.
+    #[test]
+    fn test_no_clash_beyond_the_nearby_cutoff() {
+        use crate::ligand_quality::radii::{DEFAULT_VDW_RADIUS, largest_vdw_radius};
+        let largest = largest_vdw_radius().max(DEFAULT_VDW_RADIUS);
+        assert!(2.0 * largest * crate::ligand_quality::CLASH_VDW_MULTIPLIER < NEARBY_CUTOFF);
     }
 }
