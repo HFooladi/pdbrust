@@ -237,11 +237,11 @@
 //! ## Performance
 //!
 //! Reading a file on one CPU core: for PDB files gemmi is the fastest and
-//! pdbrust takes about 1.4 to 1.6 times as long, while being 3 to 4 times
-//! faster than pdbtbx, 8 to 10 times faster than Biotite and 14 to 19 times
-//! faster than Biopython. For mmCIF files pdbrust is about 1.5 times faster
-//! than gemmi, 2 to 3 times faster than pdbtbx, 6 to 10 times faster than
-//! Biotite and 19 to 34 times faster than Biopython.
+//! pdbrust takes about 1.1 to 1.3 times as long, while being 4 to 5 times
+//! faster than pdbtbx, 10 to 13 times faster than Biotite and 17 to 24 times
+//! faster than Biopython. For mmCIF files pdbrust is 1.5 to 1.9 times faster
+//! than gemmi, 2 to 3 times faster than pdbtbx, 6 to 11 times faster than
+//! Biotite and 20 to 35 times faster than Biopython.
 //! The measurements are in `validation/results/` of the repository
 //! (`validation/run_benchmark.py`).
 //!

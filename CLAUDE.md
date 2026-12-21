@@ -706,8 +706,9 @@ cargo run --example read_pdb -- examples/pdb_files/1UBQ.pdb
 ## Performance Notes
 
 Reading one file on one core (`validation/run_benchmark.py`, results in `validation/results/<label>/benchmark_parse_summary.md`):
-- PDB format: gemmi is 1.4-1.6x faster than pdbrust; pdbrust is 3-4x faster than pdbtbx, 8-10x faster than Biotite, 14-19x faster than Biopython
-- mmCIF: pdbrust is about 1.5x faster than gemmi, 2-3x faster than pdbtbx, 6-10x faster than Biotite, 19-34x faster than Biopython
+- PDB format: gemmi is 1.1-1.3x faster than pdbrust; pdbrust is 4-5x faster than pdbtbx, 10-13x faster than Biotite, 17-24x faster than Biopython (`results/perf-pdb-reader`)
+- mmCIF: pdbrust is 1.5-1.9x faster than gemmi, 2-3x faster than pdbtbx, 6-11x faster than Biotite, 20-35x faster than Biopython
+- The PDB reader trims fields and parses plain decimal numbers with its own short paths (`utils::trim`, `utils::parse_trimmed_float`), which must give exactly what `str::trim` and `str::parse` give; property tests in `utils.rs` check that
 - A CIF table (`core::mmcif::Category`) keeps its values in one text buffer with value offsets, not one `String` per value; that is where the mmCIF speed comes from. Reach values through `rows()`, `row()`, `value()`, `get_column()`
 
 Analyses, from files to result on one core (`validation/run_benchmark_analysis.py`, `results/perf-analysis-pair-search`):
@@ -715,8 +716,8 @@ Analyses, from files to result on one core (`validation/run_benchmark_analysis.p
 - lDDT all atoms: 9-16x faster than OpenStructure's `lDDTScorer`; DockQ: 2.2x faster than DockQ v2 on a small pair, equal on a large one
 - DSSP hydrogen bonds, the bridge search and lDDT find neighbours through `spatial::CellGrid` (crate-internal); do not add loops over all pairs of residues or atoms
 
-Many gzip-compressed files (`validation/run_benchmark_many.py`, `results/main-a062d4e`):
-- `.pdb.gz`: gemmi is about 2x faster than pdbrust at every core count (decompression is a weak spot)
+Many gzip-compressed files (`validation/run_benchmark_many.py`, `results/perf-pdb-reader`):
+- `.pdb.gz`: gemmi is 1.5-1.8x faster than pdbrust
 - `.cif.gz`: pdbrust is 1.2x (1 core) to 1.8x (64 cores) faster than gemmi
 - `pdbrust::parallel` on 64 cores: 23x (PDB) and 26x (mmCIF) the one-core speed
 

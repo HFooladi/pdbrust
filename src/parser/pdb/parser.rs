@@ -1,7 +1,7 @@
 use crate::core::PdbStructure;
 use crate::error::PdbError;
 use crate::records::{Atom, Conect, Model, Remark, SSBond, SeqRes};
-use crate::utils::{decode_hybrid36, parse_float, parse_int};
+use crate::utils::{decode_hybrid36, parse_int, parse_trimmed_float, trim, trim_ascii_text};
 use std::borrow::Cow;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -48,7 +48,11 @@ pub fn parse_pdb_reader<R: BufRead>(mut reader: R) -> Result<PdbStructure, PdbEr
         while matches!(buffer.last(), Some(b'\n' | b'\r')) {
             buffer.pop();
         }
-        let text = String::from_utf8_lossy(&buffer);
+        // Valid UTF-8 (nearly every line) is used as it is.
+        let text = match std::str::from_utf8(&buffer) {
+            Ok(text) => Cow::Borrowed(text),
+            Err(_) => String::from_utf8_lossy(&buffer),
+        };
         let line = Line::new(&text);
 
         if line.len() < 6 {
@@ -57,9 +61,10 @@ pub fn parse_pdb_reader<R: BufRead>(mut reader: R) -> Result<PdbStructure, PdbEr
 
         let record_type = line.col(0, 6);
 
-        match record_type.trim() {
+        let record_type = trim(&record_type);
+        match record_type {
             "ATOM" | "HETATM" => {
-                let is_hetatm = record_type.trim() == "HETATM";
+                let is_hetatm = record_type == "HETATM";
                 let atom = parse_atom_record(&line, is_hetatm)?;
 
                 // Add to current model if we're in a model, otherwise add to structure
@@ -203,6 +208,15 @@ impl<'a> Line<'a> {
         }
     }
 
+    /// Columns `start..end` without surrounding whitespace.
+    fn trimmed(&self, start: usize, end: usize) -> Cow<'a, str> {
+        match self.col(start, end) {
+            // A borrowed field is part of an all-ASCII line.
+            Cow::Borrowed(field) => Cow::Borrowed(trim_ascii_text(field)),
+            Cow::Owned(field) => Cow::Owned(field.trim().to_string()),
+        }
+    }
+
     /// Everything from column `start` to the end of the line.
     fn rest(&self, start: usize) -> Cow<'a, str> {
         self.col(start, usize::MAX)
@@ -221,16 +235,17 @@ impl<'a> Line<'a> {
 
 /// Parses an optional floating-point field; a blank field yields `default`.
 fn parse_float_or(field: &str, default: f64) -> Result<f64, PdbError> {
-    if field.trim().is_empty() {
+    let field = trim(field);
+    if field.is_empty() {
         Ok(default)
     } else {
-        Ok(parse_float(field)?)
+        Ok(parse_trimmed_float(field)?)
     }
 }
 
 /// Parses an optional integer field; a blank field yields `default`.
 fn parse_int_or(field: &str, default: i32) -> Result<i32, PdbError> {
-    if field.trim().is_empty() {
+    if trim(field).is_empty() {
         Ok(default)
     } else {
         Ok(parse_int(field)?)
@@ -246,31 +261,31 @@ fn parse_atom_record(line: &Line, is_hetatm: bool) -> Result<Atom, PdbError> {
     }
 
     let serial = decode_hybrid36(&line.col(6, 11), 5)?;
-    let name = line.col(12, 16).trim().to_string();
+    let name = line.trimmed(12, 16).into_owned();
     let alt_loc = line.non_blank_char(16);
-    let residue_name = line.col(17, 20).trim().to_string();
+    let residue_name = line.trimmed(17, 20).into_owned();
     let chain_id = line.col(21, 22).into_owned();
     let residue_seq = decode_hybrid36(&line.col(22, 26), 4)?;
     let ins_code = line.non_blank_char(26);
 
-    let x = parse_float(&line.col(30, 38))?;
-    let y = parse_float(&line.col(38, 46))?;
-    let z = parse_float(&line.col(46, 54))?;
+    let x = parse_trimmed_float(&line.trimmed(30, 38))?;
+    let y = parse_trimmed_float(&line.trimmed(38, 46))?;
+    let z = parse_trimmed_float(&line.trimmed(46, 54))?;
 
     // Occupancy and B-factor are optional; blank or missing fields get defaults.
     let occupancy = if line.len() >= 60 {
-        parse_float_or(&line.col(54, 60), 1.0)?
+        parse_float_or(&line.trimmed(54, 60), 1.0)?
     } else {
         1.0
     };
     let temp_factor = if line.len() >= 66 {
-        parse_float_or(&line.col(60, 66), 0.0)?
+        parse_float_or(&line.trimmed(60, 66), 0.0)?
     } else {
         0.0
     };
 
     let element = if line.len() >= 78 {
-        line.col(76, 78).trim().to_string()
+        line.trimmed(76, 78).into_owned()
     } else {
         "".to_string()
     };

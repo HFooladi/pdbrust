@@ -343,18 +343,18 @@ Time to read one uncompressed file on one CPU core (median, milliseconds; AMD EP
 
 | Library | PDB, 4HHB (4,779 atoms) | PDB, 1AON (58,870 atoms) | mmCIF, 4HHB | mmCIF, 1AON | mmCIF, 4V6X (237,685 atoms) |
 |---|---|---|---|---|---|
-| **pdbrust** (Rust or Python) | 2.16 | 24.5 | 6.01 | 49.6 | 216 |
-| gemmi 0.7.5 (C++, from Python) | 1.38 | 15.0 | 8.61 | 73.0 | 330 |
-| pdbtbx 0.12.0 (Rust) | 8.04 | 94.9 | 15.6 | 146 | 665 |
-| Biotite 1.6.0 | 20.4 | 249 | 36.3 | 481 | 2265 |
-| Biopython 1.89 | 31.1 | 476 | 150 | 1564 | 7379 |
+| **pdbrust** (Rust or Python) | 1.70 | 19.6 | 5.77 | 47.7 | 213 |
+| gemmi 0.7.5 (C++, from Python) | 1.37 | 15.1 | 11.0 | 73.7 | 329 |
+| pdbtbx 0.12.0 (Rust) | 8.29 | 95.1 | 15.1 | 139 | 656 |
+| Biotite 1.6.0 | 21.0 | 245 | 36.7 | 476 | 2295 |
+| Biopython 1.89 | 32.5 | 476 | 154 | 1550 | 7365 |
 
-For PDB files gemmi is the fastest: pdbrust takes about 1.4 to 1.6 times as long, and is 3 to 4 times faster than
-pdbtbx, 8 to 10 times faster than Biotite and 14 to 19 times faster than Biopython. For mmCIF files pdbrust is the
-fastest: about 1.5 times faster than gemmi, 2 to 3 times faster than pdbtbx, 6 to 10 times faster than Biotite and 19
-to 34 times faster than Biopython. The Python package is as fast as the Rust library.
+For PDB files gemmi is the fastest: pdbrust takes about 1.1 to 1.3 times as long, and is 4 to 5 times faster than
+pdbtbx, 10 to 13 times faster than Biotite and 17 to 24 times faster than Biopython. For mmCIF files pdbrust is the
+fastest: 1.5 to 1.9 times faster than gemmi, 2 to 3 times faster than pdbtbx, 6 to 11 times faster than Biotite and 20
+to 35 times faster than Biopython. The Python package is as fast as the Rust library.
 
-Method, every repetition and the memory use are in [`validation/results/perf-mmcif-reader/benchmark_parse_summary.md`](https://github.com/HFooladi/pdbrust/blob/main/validation/results/perf-mmcif-reader/benchmark_parse_summary.md), written by `validation/run_benchmark.py`.
+Method, every repetition and the memory use are in [`validation/results/perf-pdb-reader/benchmark_parse_summary.md`](https://github.com/HFooladi/pdbrust/blob/main/validation/results/perf-pdb-reader/benchmark_parse_summary.md), written by `validation/run_benchmark.py`.
 
 ### Analyses
 

@@ -601,18 +601,18 @@ Time to read one uncompressed file on one CPU core (median, milliseconds; AMD EP
 
 | Library | PDB, 4HHB (4,779 atoms) | PDB, 1AON (58,870 atoms) | mmCIF, 4HHB | mmCIF, 1AON | mmCIF, 4V6X (237,685 atoms) |
 |---|---|---|---|---|---|
-| **pdbrust** (Rust or Python) | 2.16 | 24.5 | 6.01 | 49.6 | 216 |
-| gemmi 0.7.5 (C++, from Python) | 1.38 | 15.0 | 8.61 | 73.0 | 330 |
-| pdbtbx 0.12.0 (Rust) | 8.04 | 94.9 | 15.6 | 146 | 665 |
-| Biotite 1.6.0 | 20.4 | 249 | 36.3 | 481 | 2265 |
-| Biopython 1.89 | 31.1 | 476 | 150 | 1564 | 7379 |
+| **pdbrust** (Rust or Python) | 1.70 | 19.6 | 5.77 | 47.7 | 213 |
+| gemmi 0.7.5 (C++, from Python) | 1.37 | 15.1 | 11.0 | 73.7 | 329 |
+| pdbtbx 0.12.0 (Rust) | 8.29 | 95.1 | 15.1 | 139 | 656 |
+| Biotite 1.6.0 | 21.0 | 245 | 36.7 | 476 | 2295 |
+| Biopython 1.89 | 32.5 | 476 | 154 | 1550 | 7365 |
 
-For PDB files gemmi is the fastest: pdbrust takes about 1.4 to 1.6 times as long, and is 3 to 4 times faster than
-pdbtbx, 8 to 10 times faster than Biotite and 14 to 19 times faster than Biopython. For mmCIF files pdbrust is the
-fastest: about 1.5 times faster than gemmi, 2 to 3 times faster than pdbtbx, 6 to 10 times faster than Biotite and 19
-to 34 times faster than Biopython. The Python package is as fast as the Rust library.
+For PDB files gemmi is the fastest: pdbrust takes about 1.1 to 1.3 times as long, and is 4 to 5 times faster than
+pdbtbx, 10 to 13 times faster than Biotite and 17 to 24 times faster than Biopython. For mmCIF files pdbrust is the
+fastest: 1.5 to 1.9 times faster than gemmi, 2 to 3 times faster than pdbtbx, 6 to 11 times faster than Biotite and 20
+to 35 times faster than Biopython. The Python package is as fast as the Rust library.
 
-Method, every repetition and the memory use are in [`validation/results/perf-mmcif-reader/benchmark_parse_summary.md`](validation/results/perf-mmcif-reader/benchmark_parse_summary.md), written by `validation/run_benchmark.py`.
+Method, every repetition and the memory use are in [`validation/results/perf-pdb-reader/benchmark_parse_summary.md`](validation/results/perf-pdb-reader/benchmark_parse_summary.md), written by `validation/run_benchmark.py`.
 
 ### Analyses
 
@@ -643,14 +643,14 @@ threads (`pdbrust::parallel`, Rust only); the Python rows use one worker process
 
 | Library | PDB format, 1 core | 16 cores | 64 cores | mmCIF, 1 core | 16 cores | 64 cores |
 |---|---|---|---|---|---|---|
-| **pdbrust** (Rust, threads) | 15.4 | 1.37 | 0.679 | 32.3 | 2.65 | 1.23 |
-| pdbrust (Python, processes) | 15.2 | 1.31 | 0.712 | 32.9 | 2.97 | 1.39 |
-| gemmi 0.7.5 (Python, processes) | 7.4 | 0.703 | 0.378 | 38.5 | 3.83 | 2.21 |
+| **pdbrust** (Rust, threads) | 13.0 | 1.17 | 0.576 | 32.5 | 2.65 | 1.23 |
+| pdbrust (Python, processes) | 12.9 | 1.14 | 0.647 | 32.1 | 2.90 | 1.40 |
+| gemmi 0.7.5 (Python, processes) | 7.4 | 0.694 | 0.383 | 38.6 | 3.65 | 2.22 |
 
-For compressed PDB-format files gemmi is about twice as fast as pdbrust at every core count, a larger gap than for
-uncompressed files. For compressed mmCIF files pdbrust is 1.2 times faster on one core and 1.8 times faster on 64.
+For compressed PDB-format files gemmi is 1.5 to 1.8 times as fast as pdbrust, a larger gap than for uncompressed
+files. For compressed mmCIF files pdbrust is 1.2 times faster on one core and 1.8 times faster on 64.
 On 64 cores the set is read 23 (PDB) and 26 (mmCIF) times faster than on one.
-Full table: [`validation/results/main-a062d4e/benchmark_many_summary.md`](validation/results/main-a062d4e/benchmark_many_summary.md),
+Full table: [`validation/results/perf-pdb-reader/benchmark_many_summary.md`](validation/results/perf-pdb-reader/benchmark_many_summary.md),
 written by `validation/run_benchmark_many.py`.
 
 ### Whole-archive comparison with gemmi
