@@ -4,11 +4,12 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
-# Used only by validation/run_benchmark.py: times how long pdbrust and pdbtbx
-# take to read a structure file, in the same process layout for both.
+# Used only by validation/run_benchmark.py and run_benchmark_many.py: times how
+# long pdbrust and pdbtbx take to read a structure file, in the same process
+# layout for both, and how long pdbrust takes to read a list of files.
 
 [dependencies]
-pdbrust = { path = "../../..", default-features = false }
+pdbrust = { path = "../../..", default-features = false, features = ["gzip", "parallel"] }
 pdbtbx = "=0.12.0"
 
 [profile.release]

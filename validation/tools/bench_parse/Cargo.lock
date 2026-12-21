@@ -175,7 +175,9 @@ dependencies = [
 name = "pdbrust"
 version = "0.7.1"
 dependencies = [
+ "flate2",
  "itertools",
+ "rayon",
 ]
 
 [[package]]

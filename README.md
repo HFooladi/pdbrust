@@ -614,6 +614,45 @@ to 34 times faster than Biopython. The Python package is as fast as the Rust lib
 
 Method, every repetition and the memory use are in [`validation/results/perf-mmcif-reader/benchmark_parse_summary.md`](validation/results/perf-mmcif-reader/benchmark_parse_summary.md), written by `validation/run_benchmark.py`.
 
+### Analyses
+
+Time from files on disk to the result, as a function call in a running Python process on one core (median,
+milliseconds). mkdssp is a program, so its time is that of the whole command.
+
+| Analysis | Input | pdbrust | Reference tool |
+|---|---|---|---|
+| Secondary structure | 1CRN (46 residues) | 0.854 | mkdssp 4.6.1: 1151 |
+| Secondary structure | 4HHB (574 residues) | 7.57 | mkdssp 4.6.1: 1238 |
+| Secondary structure | 1AON (8,015 residues) | 101 | mkdssp 4.6.1: 2062 |
+| lDDT, all atoms | 1CRN | 1.65 | OpenStructure 2.12.0: 22.8 |
+| lDDT, all atoms | 4HHB | 44.8 | OpenStructure 2.12.0: 430 |
+| lDDT, all atoms | 1AON | 657 | OpenStructure 2.12.0: 10824 |
+| DockQ, one interface | two chains of 4HHB | 12.1 | DockQ 2.1.3: 27.1 |
+| DockQ, one interface | two chains of 1AON | 122 | DockQ 2.1.3: 132 |
+
+The tools do not do exactly the same work: mkdssp also computes solvent accessibility and writes an annotated file,
+and its time includes starting the program. The lDDT and DockQ models are synthetic (noise added to the entry, or a
+chain moved as a rigid body), and both tools return the same scores on them. Details and the times of whole commands:
+[`validation/results/perf-analysis-pair-search/benchmark_analysis_summary.md`](validation/results/perf-analysis-pair-search/benchmark_analysis_summary.md),
+written by `validation/run_benchmark_analysis.py`.
+
+### Many compressed files, one and several cores
+
+Time to read the gzip-compressed files of 2,000 PDB entries as downloaded (seconds, median of 3 runs). pdbrust uses
+threads (`pdbrust::parallel`, Rust only); the Python rows use one worker process per core.
+
+| Library | PDB format, 1 core | 16 cores | 64 cores | mmCIF, 1 core | 16 cores | 64 cores |
+|---|---|---|---|---|---|---|
+| **pdbrust** (Rust, threads) | 15.4 | 1.37 | 0.679 | 32.3 | 2.65 | 1.23 |
+| pdbrust (Python, processes) | 15.2 | 1.31 | 0.712 | 32.9 | 2.97 | 1.39 |
+| gemmi 0.7.5 (Python, processes) | 7.4 | 0.703 | 0.378 | 38.5 | 3.83 | 2.21 |
+
+For compressed PDB-format files gemmi is about twice as fast as pdbrust at every core count, a larger gap than for
+uncompressed files. For compressed mmCIF files pdbrust is 1.2 times faster on one core and 1.8 times faster on 64.
+On 64 cores the set is read 23 (PDB) and 26 (mmCIF) times faster than on one.
+Full table: [`validation/results/main-a062d4e/benchmark_many_summary.md`](validation/results/main-a062d4e/benchmark_many_summary.md),
+written by `validation/run_benchmark_many.py`.
+
 ### Whole-archive comparison with gemmi
 
 Every PDB-format file of a copy of the wwPDB archive was read with pdbrust and with gemmi 0.7.5, and the two
