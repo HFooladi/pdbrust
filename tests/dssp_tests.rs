@@ -130,6 +130,8 @@ fn three_state(codes: &str) -> String {
     codes
         .chars()
         .map(|c| match c {
+            // The three helix codes, not a range of letters: `'G'..='I'` would hide that.
+            #[allow(clippy::manual_range_patterns)]
             'H' | 'G' | 'I' => 'H',
             'E' | 'B' => 'E',
             _ => 'C',
