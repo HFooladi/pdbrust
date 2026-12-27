@@ -51,7 +51,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! pdbrust = { version = "0.7", features = ["filter", "descriptors"] }
+//! pdbrust = { version = "0.8", features = ["filter", "descriptors"] }
 //! ```
 //!
 //! ## Core Features

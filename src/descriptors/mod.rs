@@ -48,7 +48,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! pdbrust = { version = "0.7", features = ["descriptors"] }
+//! pdbrust = { version = "0.8", features = ["descriptors"] }
 //! ```
 
 mod bfactor;

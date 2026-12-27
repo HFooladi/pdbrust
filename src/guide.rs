@@ -37,14 +37,14 @@
 //!
 //! ```toml
 //! [dependencies]
-//! pdbrust = "0.7"
+//! pdbrust = "0.8"
 //! ```
 //!
 //! For additional features, enable them explicitly:
 //!
 //! ```toml
 //! [dependencies]
-//! pdbrust = { version = "0.7", features = ["filter", "descriptors", "quality", "summary", "rcsb"] }
+//! pdbrust = { version = "0.8", features = ["filter", "descriptors", "quality", "summary", "rcsb"] }
 //! ```
 //!
 //! ## Feature Flags
