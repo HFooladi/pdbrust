@@ -11,6 +11,15 @@ Each entry says what differs, how often, and whether it is accepted or to be fix
 rows; pdbrust reports the first, gemmi the smaller value (4LNC 2.19 vs 1.84 Å, 6U58 1.90 vs 1.89 Å, 9YJM 2.4 vs
 2.2 Å: 3 of 2,000 mmCIF entries, seen in a one-off check; resolution is not yet part of `run_parser.py`).
 
+**PDB lines that end before the element column.** Files written by docking and modelling programs often end each
+ATOM line after the coordinates or after the B-factor. For the missing columns gemmi gives an occupancy of 1.0, a
+B-factor of 20.0 and an element guessed from the atom name; pdbrust gives 1.0, 0.0 and an empty element. Seen in
+`tests/dockq_validation/model.pdb` (all 4,886 atoms; `test_parser_subset.py` expects exactly this difference). No
+file of the PDB archive is affected: all 230,655 agree with gemmi on the element. What the analyses that use the
+element (hydrogen detection, radii in the ligand pose checks, interaction typing) do with such files has not been
+examined; alpha carbons and calcium ions are told apart without it. Whether pdbrust should guess the element too
+is not decided.
+
 ### Fixed
 
 **mmCIF chain and residue identifiers were the label identifiers, not the author identifiers.** pdbrust filled
