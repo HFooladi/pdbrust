@@ -1,6 +1,6 @@
 # PDBRust Roadmap
 
-Development plan for PDBRust. Last updated: 2026-09-16.
+Development plan for PDBRust. Last updated: 2026-09-21.
 
 ## Current Focus: Hardening & Validation (v0.7.1 → v0.8.0)
 
@@ -23,6 +23,66 @@ make results silently wrong on real-world files. Fixing them comes first.
 | DockQ | LRMSD matches atoms by index; interfaces that fail are skipped instead of scored | v0.8.0 |
 | lDDT | Index-based atom matching; same-residue pairs included; no symmetric-atom handling | v0.8.0 |
 | Python wheels | Linux wheels are built without the RCSB feature ([#8](https://github.com/HFooladi/pdbrust/issues/8)) | ✅ Fixed in v0.7.1 (switch to rustls) |
+| Alternate locations | The parser keeps every altloc, so both conformers are present at once. 4LZT loads all 1183 records when only 1163 are primary conformers. Contacts through altloc pairs are counted twice, which affects `ligand_quality`, `dockq` and `lddt` as well as interactions | v0.7.2 |
+| Interactions — salt bridges | No charge-sign complementarity check, and `ligand_might_be_charged` matches essentially every ligand N and O. All 8 salt bridges reported for 1HSG/indinavir are false positives | v0.8.0 (see below) |
+| Interactions — double counting | The same atom pair is reported as both a hydrogen bond and a salt bridge. On 1HSG, 5 of 9 H-bonds duplicate 5 of 8 salt bridges | v0.8.0 (see below) |
+| Interactions — geometry | Hydrogen bonds use distance only; there are no angle criteria anywhere in `descriptors/interactions.rs` or `descriptors/hbonds.rs`, and no hydrogens or protonation states | v0.8.0 (see below) |
+| Interactions — typing | `is_hydrophobic_atom` treats any carbon not named `CA` or `C` as hydrophobic, including Arg CZ, Asp CG and Glu CD; donors and acceptors are matched by atom name alone, ignoring residue | v0.8.0 (see below) |
+| Radii | `ligand_quality::is_metal` covers 14 elements and omits Pt, Hg, Cd, Mo, W, V, Cr, Au, Ag, Sr, Ba, Li, Cs and Rb, so cisplatin adducts and molybdopterin sites lose their coordination silently | v0.7.2 |
+| Parallelism | `rayon` is an optional dependency and the README and `lib.rs` advertise "parallel processing", but no call site for `par_iter` or `rayon::` exists anywhere in `src/` | v0.7.2 (wire it up or drop the claim) |
+
+### Interaction detection: evidence (found 2026-09-21)
+
+Found while building a separate interaction engine against this crate as a
+reference. Reproduced by running `ligand_interactions("MK1")` on
+`examples/pdb_files/1HSG.pdb` (HIV-1 protease with indinavir).
+
+**Salt bridges.** `src/descriptors/interactions.rs:485` reads:
+
+```rust
+if (prot_positive || prot_negative) && lig_charged {
+```
+
+There is no check that the two charges are *opposite*, so a negatively charged
+Asp pairs with anything `lig_charged` accepts. And `ligand_might_be_charged`
+is close to a tautology:
+
+```rust
+(elem == "N" && (name.contains("+") || name.starts_with("N")))
+    || (elem == "O" && (name.contains("-") || name.starts_with("O")))
+```
+
+PDB ligand nitrogens are named `N1`, `N2`, `N5`…, oxygens `O1`, `O2`, `O4`…,
+so nearly every ligand N and O is flagged charged. Output on 1HSG:
+
+```
+ASP25 OD1 <-> MK1 O2   2.77 A   protein_positive=false
+ARG8  NH2 <-> MK1 N5   3.46 A   protein_positive=true
+ASP29 OD2 <-> MK1 O4   3.06 A   protein_positive=false
+```
+
+Indinavir is neutral and has no acidic group, so an Arg8 salt bridge to it is
+chemically impossible. All eight are false positives; they are hydrogen bonds,
+which is why five of them also appear in the H-bond list.
+
+**Geometry.** `grep -c "acos\|to_degrees\|angle"` returns `0` in both
+`descriptors/interactions.rs` and `descriptors/hbonds.rs`. Detection is
+distance-only. `ligand_might_accept` is `N || O || S` and `ligand_might_donate`
+is `N || O`.
+
+**Typing.** `is_hydrophobic_atom`'s second branch is "element is C and the name
+is not `CA` or `C`", which makes Arg's guanidinium CZ, Asp's carboxyl CG and
+Glu's CD hydrophobic, and leaves `HYDROPHOBIC_RESIDUES` almost unused.
+`is_hbond_donor`/`is_hbond_acceptor` match on atom name only, ignoring the
+residue; `ND1`, `NE2`, `OG`, `OG1` and `OH` appear in both lists with no
+protonation state to resolve them.
+
+**Worth deciding before fixing.** These four are confined to
+`descriptors/interactions.rs`, which predates the chemistry it now needs. The
+options are to rewrite it with group-based typing, angle criteria and explicit
+protonation, or to deprecate it in favour of a dedicated crate and keep the
+public struct names as a shim. The parser, geometry and I/O layers are not
+implicated — on 1HSG they agree atom-for-atom with an independent reader.
 
 ### Milestones
 
@@ -45,6 +105,11 @@ dependencies moves to v0.7.2.
 - Multi-model data kept per model, plus forward-compatible `atoms()` / `models()` accessors
 - A `validation/` harness with a parser differential test against gemmi
 - Fuzzing (cargo-fuzz), plus small science fixes (dihedral sign, hydrogen detection, Ramachandran wrap)
+- Alternate-location handling: select a primary conformer by default (blank or `A`, or highest occupancy), with an
+  option to keep all. Affects `ligand_quality`, `dockq` and `lddt` as much as interactions
+- Expand `ligand_quality::is_metal` beyond its current 14 elements (missing Pt, Hg, Cd, Mo, W, V, Cr, Au, Ag, Sr,
+  Ba, Li, Cs, Rb) and add a test that every element in a curated metalloprotein set is recognised
+- Either wire up `rayon` or remove the "parallel processing" claim from the README and `lib.rs`
 
 **v0.8.0 — Correctness release (the only planned breaking release before 1.0)**
 - Data model: `models` as the single atom store (`atoms()` = first model), author IDs by default with label IDs
@@ -53,6 +118,9 @@ dependencies moves to v0.7.2.
 - `ParseOptions` (lenient by default with warnings; strict mode) and error types with line numbers
 - Residue/chain views, a shared `ResidueId`, and an internal spatial index
 - DSSP parity with mkdssp, lDDT parity with OpenStructure, DockQ parity with DockQ v2
+- Decide the future of `descriptors::interactions`: rewrite it with chemical-group typing, angle criteria and
+  explicit protonation, or deprecate it behind a shim. As it stands its salt bridges are false positives, it
+  double-counts pairs across categories, and it has no angle criteria at all — see the evidence section above
 - API consistency pass with deprecation shims and a `MIGRATION.md`; Python bindings released the same day, with
   type stubs
 
