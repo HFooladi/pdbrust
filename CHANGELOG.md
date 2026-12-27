@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - **Update rustls 0.23.45 → 0.23.46, rustls-webpki 0.103.15 → 0.103.16 and webpki-roots 1.0.9 → 1.0.10** (Cargo.lock only)
   - Fixes RUSTSEC-2026-0381 and RUSTSEC-2026-0382 (certificate paths through distrusted emSign intermediates, whose private keys are public) and RUSTSEC-2026-0346 to 0349 (rustls) for RCSB downloads (`rcsb` feature) in the Python wheels and any build from this lockfile. Rust users of the crate resolve their own versions and should run `cargo update -p rustls -p rustls-webpki -p webpki-roots`.
+- **Update quinn-proto 0.11.18 → 0.11.19, quinn-udp 0.5.15 → 0.5.16, serde_json 1.0.151 → 1.0.157, url 2.5.8 → 2.5.9, rustix 1.1.4 → 1.1.6 and tokio 1.53.1 → 1.53.3** (Cargo.lock only), and replace the yanked serde 1.0.229 and pin-project-lite 0.2.17
+  - Fixes RUSTSEC-2026-0523 and 0524 (quinn-proto), 0538 (quinn-udp), 0649, 0650 and 0659 (serde_json), 0592 (url), and the unsoundness advisories 0486 (rustix) and 0386 (tokio), for the Python wheels and any build from this lockfile. `cargo audit` now reports no vulnerability; one notice remains, that `paste` (used by nalgebra) is no longer maintained. Rust users of the crate should run `cargo update`.
 
 ### Changed (breaking)
 - **`PdbStructure` has a new public field, `unit_cell`.** Code that builds a `PdbStructure` with a struct literal must add `unit_cell: None`; code that uses `PdbStructure::new()` is not affected.
