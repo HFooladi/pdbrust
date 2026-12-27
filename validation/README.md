@@ -8,7 +8,7 @@ README, the documentation or a publication should come from a file under `result
 | Component | Reference | Script | Status |
 |-----------|-----------|--------|--------|
 | Parser (PDB and mmCIF) | gemmi | `run_parser.py` | available |
-| Parser, every PDB-format file of an archive copy | gemmi | `run_archive.py` | available |
+| Parser, every PDB-format or mmCIF file of an archive copy | gemmi | `run_archive.py` | available |
 | PDB file vs mmCIF file of the same entry (SEQRES, disulfides) | pdbrust itself | `run_consistency.py` | available |
 | Primary conformer (alternate locations) | second implementation on gemmi | `run_conformers.py` | available |
 | Analyses with and without the extra conformers | pdbrust itself | `run_altloc_effect.py` | available |
@@ -42,12 +42,18 @@ Use `--limit 20` for a quick check.
 
 ## Running the whole-archive comparison
 
-`run_archive.py` makes the same comparison as `run_parser.py` on every `<xy>/pdb<id>.ent.gz` file of a local copy
-of the wwPDB archive (PDB format only). With 96 processes it takes about half an hour for 230,655 files.
+`run_archive.py` makes the same comparison as `run_parser.py` on every file of a local copy of the wwPDB archive:
+the PDB-format files (`<xy>/pdb<id>.ent.gz`) or, with `--format mmcif`, the mmCIF files (`<xy>/<id>.cif.gz`).
+With 96 processes it takes about half an hour for 230,655 PDB-format files and a quarter of an hour for 264,761
+mmCIF files (89 GB compressed).
 
 ```bash
 validation/.venv/bin/python validation/run_archive.py /path/to/pdb --label <label> --jobs 96
+validation/.venv/bin/python validation/run_archive.py /path/to/mmCIF --format mmcif --label <label> --jobs 96
 ```
+
+A copy of the mmCIF files can be made with
+`rsync -rlpt rsync.ebi.ac.uk::pub/databases/pdb/data/structures/divided/mmCIF/ /path/to/mmCIF/`.
 
 The rows are committed compressed (`results/<label>/archive.csv.gz`).
 

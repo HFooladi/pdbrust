@@ -655,23 +655,24 @@ written by `validation/run_benchmark_many.py`.
 
 ### Whole-archive comparison with gemmi
 
-Every PDB-format file of a copy of the wwPDB archive was read with pdbrust and with gemmi 0.7.5, and the two
-results were compared atom by atom:
+Every file of a copy of the wwPDB archive, in PDB format and in mmCIF, was read with pdbrust and with gemmi 0.7.5,
+and the two results were compared atom by atom:
 
-| | |
-|--------|-------|
-| Files compared | 230,655 |
-| Files pdbrust or gemmi could not read | 0 |
-| Files where every atom and every compared field is equal | **230,655 (100%)** |
-| Atoms compared | 2,057,302,767 |
-| Largest file | 2KU2 (1,290,100 atoms) |
+| | PDB format | mmCIF |
+|--------|-------|-------|
+| Files compared | 230,655 | 264,761 |
+| Files pdbrust or gemmi could not read | 0 | 0 |
+| Files where every atom and every compared field is equal | **230,655 (100%)** | **264,761 (100%)** |
+| Atoms compared | 2,057,302,767 | 3,212,894,628 |
+| Largest file | 2KU2 (1,290,100 atoms) | 36ZA (11,167,649 atoms) |
 
 Compared for each atom: coordinates, atom name, residue name, alternate location, element, occupancy, B-factor,
-insertion code, chain and residue number. Not compared: the ATOM/HETATM flag, metadata, connectivity and
-secondary-structure records. The archive copy holds PDB-format files only; mmCIF reading is compared with gemmi
-on a sample of 2,000 entries (see [`validation/`](validation/README.md)), not on the whole archive.
+insertion code, chain and residue number (for mmCIF the author identifiers, which pdbrust reads by default). Not
+compared: the ATOM/HETATM flag, metadata, connectivity and secondary-structure records. The mmCIF copy is the
+newer of the two and holds the entries that are too large for the PDB format.
 
-The report is [`validation/results/archive-pdb-556ddf9/archive_summary.md`](validation/results/archive-pdb-556ddf9/archive_summary.md),
+The reports are [`validation/results/archive-pdb-556ddf9/archive_summary.md`](validation/results/archive-pdb-556ddf9/archive_summary.md)
+and [`validation/results/archive-mmcif-c46a326/archive_summary.md`](validation/results/archive-mmcif-c46a326/archive_summary.md),
 written by `validation/run_archive.py`.
 
 ## Python Package
