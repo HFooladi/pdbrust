@@ -1,96 +1,89 @@
 # PDBRust Roadmap
 
-Development plan for PDBRust. Last updated: 2026-09-21.
+Development plan for PDBRust. Last updated: 2026-12-27.
 
-## Current Focus: Hardening & Validation (v0.7.1 → v0.8.0)
+## Current Focus: Releasing v0.8.0
 
-Through v0.7.0 PDBRust gained a broad feature set. The next cycle makes those features **correct, robust, and
-validated against reference tools** before adding new ones. A code review in September 2026 found issues that can
-make results silently wrong on real-world files. Fixing them comes first.
+Through v0.7.0 PDBRust gained a broad feature set. A code review in September 2026 found issues that could make
+results silently wrong on real-world files, so the cycle since then has made the existing features **correct,
+robust, and validated against reference tools** before adding new ones. That work is merged on `main` and is not
+yet released; what remains is listed under [Left before v0.8.0](#left-before-v080).
 
-### Known Issues Being Fixed
+The plan had a non-breaking v0.7.2 before the breaking v0.8.0. Reading mmCIF files with author identifiers and the
+rewrite of the interaction analysis are breaking changes that could not wait, so there is no v0.7.2: everything
+since v0.7.1 is released as v0.8.0. What each breaking change means for existing code is in the
+[CHANGELOG](CHANGELOG.md).
 
-| Area | Issue | Target |
+### Issues Found by the Review
+
+| Area | Issue | Status |
 |------|-------|--------|
 | PDB parser | SSBOND symmetry operators misread (`1555` → `15`); panics on some short HEADER/TITLE/REMARK lines; non-numeric REMARKs (e.g. GROMACS output) abort parsing | ✅ Fixed in v0.7.1 |
 | Writers | mmCIF writer does not quote values (a blank chain ID corrupts columns); PDB writer column-alignment issues | ✅ Fixed in v0.7.1 |
+| Writers | The PDB writer wrote no TER records; CRYST1 and `_cell` were dropped | ✅ Fixed on `main` |
 | mmCIF parser | Single-value items after the first `loop_` are dropped (title, resolution, cell missing); no multi-line `;` text fields | ✅ Fixed in v0.7.1 |
-| mmCIF parser | Single-quoted values in loop rows are split at spaces; `pdbx_PDB_model_num` ignored | v0.7.2 |
-| mmCIF IDs | Chain/residue IDs come from `label_*` fields, so they differ from the same entry in PDB format | v0.8.0 (author IDs by default, label IDs kept) |
-| Multi-model files | Atoms are stored twice, and analyses run on all NMR models combined | v0.7.2 / v0.8.0 |
-| Selections | `AtomSelection::CaOnly` also matches calcium ions; `Backbone` matches water oxygens | v0.7.2 |
-| DSSP | Diverges from mkdssp: virtual-H placement, β-bridge patterns, helix-start rule, PPII dihedral sign | v0.8.0 (sign fix in v0.7.2) |
-| DockQ | LRMSD matches atoms by index; interfaces that fail are skipped instead of scored | v0.8.0 |
-| lDDT | Index-based atom matching; same-residue pairs included; no symmetric-atom handling | v0.8.0 |
+| mmCIF parser | Single-quoted values in loop rows are split at spaces; `pdbx_PDB_model_num` ignored; disulfides in `_struct_conn` not read; SEQRES for one copy of a chain only | ✅ Fixed on `main` (the reader follows the CIF syntax) |
+| mmCIF IDs | Chain/residue IDs come from `label_*` fields, so they differ from the same entry in PDB format | ✅ Fixed on `main`: author IDs by default, label IDs with `MmcifIds::Label` (breaking) |
+| Multi-model files | Analyses run on all NMR models combined | ✅ Fixed on `main` for secondary structure and backbone hydrogen bonds (first model) |
+| Multi-model files | Atoms are stored twice (`atoms` and `models`) | Open, see [After v0.8.0](#data-model-and-api-not-scheduled) |
+| Selections | `AtomSelection::CaOnly` also matches calcium ions; `Backbone` matches water oxygens | ✅ Fixed on `main` (`Atom::is_alpha_carbon()`) |
+| DSSP | Diverges from mkdssp: virtual-H placement, β-bridge patterns, helix-start rule, PPII dihedral sign | ✅ Fixed on `main` |
+| DockQ | LRMSD matches atoms by index; interfaces that fail are skipped instead of scored | ✅ Fixed on `main` |
+| lDDT | Index-based atom matching; same-residue pairs included; no symmetric-atom handling | ✅ Fixed on `main` |
 | Python wheels | Linux wheels are built without the RCSB feature ([#8](https://github.com/HFooladi/pdbrust/issues/8)) | ✅ Fixed in v0.7.1 (switch to rustls) |
-| Alternate locations | The parser keeps every altloc, so both conformers are present at once. 4LZT loads all 1183 records when only 1163 are primary conformers. Contacts through altloc pairs are counted twice, which affects `ligand_quality`, `dockq` and `lddt` as well as interactions | v0.7.2 |
-| Interactions — salt bridges | No charge-sign complementarity check, and `ligand_might_be_charged` matches essentially every ligand N and O. All 8 salt bridges reported for 1HSG/indinavir are false positives | v0.8.0 (see below) |
-| Interactions — double counting | The same atom pair is reported as both a hydrogen bond and a salt bridge. On 1HSG, 5 of 9 H-bonds duplicate 5 of 8 salt bridges | v0.8.0 (see below) |
-| Interactions — geometry | Hydrogen bonds use distance only; there are no angle criteria anywhere in `descriptors/interactions.rs` or `descriptors/hbonds.rs`, and no hydrogens or protonation states | v0.8.0 (see below) |
-| Interactions — typing | `is_hydrophobic_atom` treats any carbon not named `CA` or `C` as hydrophobic, including Arg CZ, Asp CG and Glu CD; donors and acceptors are matched by atom name alone, ignoring residue | v0.8.0 (see below) |
-| Radii | `ligand_quality::is_metal` covers 14 elements and omits Pt, Hg, Cd, Mo, W, V, Cr, Au, Ag, Sr, Ba, Li, Cs and Rb, so cisplatin adducts and molybdopterin sites lose their coordination silently | v0.7.2 |
-| Parallelism | `rayon` is an optional dependency and the README and `lib.rs` advertise "parallel processing", but no call site for `par_iter` or `rayon::` exists anywhere in `src/` | v0.7.2 (wire it up or drop the claim) |
+| Alternate locations | The parser keeps every altloc, so both conformers are present at once and contacts through altloc pairs are counted twice | ✅ Fixed on `main`: parsing still keeps every alternate location; analyses and residue-level descriptors use `primary_conformer()` |
+| Interactions | Salt bridges without a check for opposite charges, the same atom pair reported as hydrogen bond and salt bridge, no angle criteria, atoms typed by name alone (see below) | ✅ Fixed on `main`: rewritten on PLIP's criteria (breaking) |
+| Radii | `ligand_quality::is_metal` covers 14 elements, so cisplatin adducts and molybdopterin sites lose their coordination silently | ✅ Fixed on `main`: every metallic element; radii are RDKit's |
+| Parallelism | "Parallel processing" was advertised, but no code used `rayon` | ✅ Fixed on `main`: `pdbrust::parallel` |
+| Speed and coverage claims | "40-260x faster" came from a comparison with one small Python package; "100% of the PDB" meant that no file returned an error | ✅ Replaced on `main` by measured comparisons (see below) |
 
-### Interaction detection: evidence (found 2026-09-21)
+### Interaction detection: what was wrong (found 2026-09-21) and what replaced it
 
-Found while building a separate interaction engine against this crate as a
-reference. Reproduced by running `ligand_interactions("MK1")` on
-`examples/pdb_files/1HSG.pdb` (HIV-1 protease with indinavir).
+Found while building a separate interaction engine against this crate as a reference, by running
+`ligand_interactions("MK1")` on `examples/pdb_files/1HSG.pdb` (HIV-1 protease with indinavir) with v0.7.1.
 
-**Salt bridges.** `src/descriptors/interactions.rs:485` reads:
+- **Salt bridges.** The test was "the protein atom is charged and the ligand atom might be charged", with no check
+  that the two charges are opposite, and a ligand atom "might be charged" if it was a nitrogen named `N…` or an
+  oxygen named `O…`, which is nearly every ligand N and O. Indinavir is neutral and has no acidic group, yet eight
+  salt bridges were reported, among them `ARG8 NH2 <-> MK1 N5`. All eight were false positives.
+- **Double counting.** They were hydrogen bonds, and five of them also appeared in the list of nine hydrogen bonds.
+- **Geometry.** Hydrogen bonds used distance only; there was no angle criterion anywhere, no hydrogens and no
+  protonation states.
+- **Typing.** Any carbon not named `CA` or `C` counted as hydrophobic, including Arg CZ, Asp CG and Glu CD; donors
+  and acceptors were matched by atom name alone, ignoring the residue.
 
-```rust
-if (prot_positive || prot_negative) && lig_charged {
-```
+The module was rewritten on PLIP's criteria ([#59](https://github.com/HFooladi/pdbrust/pull/59)): chemical groups
+instead of atom names, an angle criterion at a hydrogen placed from the heavy atoms, salt bridges between the
+centres of two groups of opposite charge, and pi-stacking and cation-pi interactions added. For 1HSG it now reports
+the two salt bridges PLIP reports. Agreement with PLIP 2.4.0 is in the table below; where the two differ by design
+is in [`validation/known_differences.md`](validation/known_differences.md). Still not done: protonation-state
+prediction, water bridges, halogen bonds, metal coordination.
 
-There is no check that the two charges are *opposite*, so a negatively charged
-Asp pairs with anything `lig_charged` accepts. And `ligand_might_be_charged`
-is close to a tautology:
+### Validation: targets and results
 
-```rust
-(elem == "N" && (name.contains("+") || name.starts_with("N")))
-    || (elem == "O" && (name.contains("-") || name.starts_with("O")))
-```
+Every comparison is a script in [`validation/`](validation/README.md); its output is committed under
+`validation/results/`.
 
-PDB ligand nitrogens are named `N1`, `N2`, `N5`…, oxygens `O1`, `O2`, `O4`…,
-so nearly every ligand N and O is flagged charged. Output on 1HSG:
+| Component | Reference | Target | Result on `main` |
+|-----------|-----------|--------|------------------|
+| Parser, PDB format | gemmi 0.7.5 | 100% agreement | Every atom and compared field equal in all 230,655 files of the archive (2,057,302,767 atoms) |
+| Parser, mmCIF | gemmi 0.7.5 | 100% agreement | Every atom and compared field equal in all 264,761 files of the archive (3,212,894,628 atoms); every value of every CIF table equal on 2,000 entries |
+| DSSP | mkdssp 4.6.1 | ≥ 99.5% (all codes), ≥ 99.8% (three states) per residue | 99.92% and 99.94% on 549 entries (493,214 residues) |
+| lDDT | OpenStructure 2.12.0 | abs(Δ global score) ≤ 0.005 | All-atom lDDT within 0.005 for 393 of 396 pairs of NMR models |
+| DockQ | DockQ 2.1.3 | abs(ΔDockQ) ≤ 0.01 for ≥ 99% of interfaces | Within 0.01 for all 900 decoys of 300 native interfaces (rigid-body moves of native chains) |
+| Ligand pose checks | PoseBusters 0.6.5 | ≥ 99% pass/fail agreement | With the same input: distance to protein 100%, cofactors 99.6%, volume overlap 99.6% of 1,802 ligand types. As reported by pdbrust, which leaves out pairs bonded by CONECT records, the distance verdict agrees for 87.3% |
+| Protein-ligand interactions | PLIP 2.4.0 | none was set | Recall / precision on 3,858 ligands: hydrogen-bonded residues 93.1% / 78.9%, salt bridges 89.7% / 93.7%, hydrophobic contacts 98.2% / 99.6%, pi-stacking 87.7% / 96.0%, cation-pi 82.2% / 77.3% |
 
-```
-ASP25 OD1 <-> MK1 O2   2.77 A   protein_positive=false
-ARG8  NH2 <-> MK1 N5   3.46 A   protein_positive=true
-ASP29 OD2 <-> MK1 O4   3.06 A   protein_positive=false
-```
-
-Indinavir is neutral and has no acidic group, so an Arg8 salt bridge to it is
-chemically impossible. All eight are false positives; they are hydrogen bonds,
-which is why five of them also appear in the H-bond list.
-
-**Geometry.** `grep -c "acos\|to_degrees\|angle"` returns `0` in both
-`descriptors/interactions.rs` and `descriptors/hbonds.rs`. Detection is
-distance-only. `ligand_might_accept` is `N || O || S` and `ligand_might_donate`
-is `N || O`.
-
-**Typing.** `is_hydrophobic_atom`'s second branch is "element is C and the name
-is not `CA` or `C`", which makes Arg's guanidinium CZ, Asp's carboxyl CG and
-Glu's CD hydrophobic, and leaves `HYDROPHOBIC_RESIDUES` almost unused.
-`is_hbond_donor`/`is_hbond_acceptor` match on atom name only, ignoring the
-residue; `ND1`, `NE2`, `OG`, `OG1` and `OH` appear in both lists with no
-protonation state to resolve them.
-
-**Worth deciding before fixing.** These four are confined to
-`descriptors/interactions.rs`, which predates the chemistry it now needs. The
-options are to rewrite it with group-based typing, angle criteria and explicit
-protonation, or to deprecate it in favour of a dedicated crate and keep the
-public struct names as a shim. The parser, geometry and I/O layers are not
-implicated — on 1HSG they agree atom-for-atom with an independent reader.
+Speed is measured against gemmi, pdbtbx, Biotite and Biopython (reading) and against mkdssp, OpenStructure and
+DockQ v2 (analyses), on one core and on many; the numbers, losses included, are in the [README](README.md#performance).
+For PDB-format files gemmi is faster than pdbrust.
 
 ### Milestones
 
 **Maintenance (no release) ✅:** modernized CI (current GitHub Actions, feature-combination checks, a Python test
-job), committed `Cargo.lock`, switched `reqwest` to rustls (fixes #8), and merged PR #16. Removing unused
-dependencies moves to v0.7.2.
+job), committed `Cargo.lock`, switched `reqwest` to rustls (fixes #8), and merged PR #16.
 
-**v0.7.1 — Safety patch (non-breaking) ✅**
+**v0.7.1 — Safety patch (non-breaking) ✅ released 2026-09-16**
 - Panic-free PDB parsing (safe fixed-column access), with tolerant handling of blank or odd fields; hybrid-36
   numbers read and written
 - Writer fixes: mmCIF value quoting and PDB column layout; files are checked by reading them back with gemmi
@@ -98,64 +91,48 @@ dependencies moves to v0.7.2.
 - No-panic property tests and PDB/mmCIF round-trip tests; first Python test suite; Python 3.14 wheels (3.9 dropped)
 - Ships the unreleased molecular inventory
 
-**v0.7.2 — CIF tokenizer + validation harness (non-breaking)**
-- Multi-member gzip, `.gz` auto-detection, `from_file` format auto-detection (moved from v0.7.1)
-- Validate PDB IDs used as download file names; remove unused dependencies
-- A spec-compliant CIF tokenizer (text fields, quoting rules, multiple data blocks) behind the existing API
-- Multi-model data kept per model, plus forward-compatible `atoms()` / `models()` accessors
-- A `validation/` harness with a parser differential test against gemmi
-- Fuzzing (cargo-fuzz), plus small science fixes (dihedral sign, hydrogen detection, Ramachandran wrap)
-- Alternate-location handling: select a primary conformer by default (blank or `A`, or highest occupancy), with an
-  option to keep all. Affects `ligand_quality`, `dockq` and `lddt` as much as interactions
-- Expand `ligand_quality::is_metal` beyond its current 14 elements (missing Pt, Hg, Cd, Mo, W, V, Cr, Au, Ag, Sr,
-  Ba, Li, Cs, Rb) and add a test that every element in a curated metalloprotein set is recognised
-- Either wire up `rayon` or remove the "parallel processing" claim from the README and `lib.rs`
+**v0.8.0 — Correctness release (breaking) — merged on `main`, not yet released**
+- mmCIF: a reader that follows the CIF syntax (quoting, text fields, continuation lines); author identifiers by
+  default; models, disulfide bonds and SEQRES for every chain; 2 to 3 times faster with a quarter of the memory
+- A `validation/` harness with comparisons against gemmi, mkdssp, OpenStructure, DockQ v2, PoseBusters and PLIP
+- DSSP, lDDT, DockQ and the ligand pose checks brought into agreement with their reference tools
+- Protein-ligand interactions rewritten on PLIP's criteria, with pi-stacking and cation-pi
+- Alternate locations: `primary_conformer()`, used by every analysis
+- Unit cell read and written (CRYST1, `_cell`; closes [#30](https://github.com/HFooladi/pdbrust/issues/30)); TER
+  records written
+- `pdbrust::parallel` for reading many files on several threads
+- A crate-internal spatial grid behind DSSP, lDDT, DockQ and the ligand pose checks; faster PDB reading and
+  faster writing, with results unchanged
+- Security updates of the TLS stack used for RCSB downloads
 
-**v0.8.0 — Correctness release (the only planned breaking release before 1.0)**
-- Data model: `models` as the single atom store (`atoms()` = first model), author IDs by default with label IDs
-  kept, new atom fields (formal charge, segment ID), and structure metadata (resolution, methods, unit cell,
-  entities, links)
-- `ParseOptions` (lenient by default with warnings; strict mode) and error types with line numbers
-- Residue/chain views, a shared `ResidueId`, and an internal spatial index
-- DSSP parity with mkdssp, lDDT parity with OpenStructure, DockQ parity with DockQ v2
-- Decide the future of `descriptors::interactions`: rewrite it with chemical-group typing, angle criteria and
-  explicit protonation, or deprecate it behind a shim. As it stands its salt bridges are false positives, it
-  double-counts pairs across categories, and it has no angle criteria at all — see the evidence section above
-- API consistency pass with deprecation shims and a `MIGRATION.md`; Python bindings released the same day, with
-  type stubs
+#### Left before v0.8.0
 
-**Validation targets for v0.8.0** (reference outputs committed as golden tests):
-
-| Component | Reference | Target |
-|-----------|-----------|--------|
-| Parser (PDB + mmCIF) | gemmi | 100% agreement on a stratified sample (documented differences only) |
-| DSSP | mkdssp 4.4 | ≥ 99.5% 8-state, ≥ 99.8% 3-state per-residue agreement |
-| lDDT | OpenStructure | abs(Δ global score) ≤ 0.005 |
-| DockQ | DockQ v2 | abs(ΔDockQ) ≤ 0.01 for ≥ 99% of interfaces |
-| Ligand pose checks | PoseBusters (implemented checks) | ≥ 99% pass/fail agreement |
-
-Performance claims will be re-measured against gemmi, Biotite, Biopython, and pdbtbx using a documented protocol.
+- `MIGRATION.md`, collected from the "what changes for you" notes in the CHANGELOG
+- A CI job that runs a small part of the validation harness, so that agreement with the reference tools cannot
+  regress unnoticed
+- `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`
+- Version numbers, CHANGELOG date, tag; crates.io, PyPI, GitHub release and Zenodo DOI
 
 **v0.9.x — Structure completeness (additive):** see [Future Work](#future-work-after-v080).
 
-**v1.0 — API freeze:** semver checks in CI, a documentation site, an MSRV policy, and removal of the v0.8
-deprecation shims.
+**v1.0 — API freeze:** semver checks in CI, a documentation site, an MSRV policy.
 
 ### API Stability Policy
 
-v0.8.0 is the single planned breaking release. v0.7.2 already adds the new accessors, so code can migrate early.
-After v0.8.0, changes are additive only until 1.0.
+v0.8.0 is the single planned breaking release. After it, changes are meant to be additive until 1.0. The items
+under [Data model and API](#data-model-and-api-not-scheduled) were planned for v0.8.0 and are not in it; those of
+them that cannot be done without breaking existing code wait for 1.0.
 
 ## Completed
 
-> Some completed features have known issues (DSSP, DockQ, lDDT, mmCIF parsing). They are listed under
-> [Known Issues Being Fixed](#known-issues-being-fixed) and will be fixed in v0.7.x–v0.8.0.
+> Features as first released. Several were corrected since (DSSP, DockQ, lDDT, mmCIF parsing, interactions, ligand
+> pose checks): see [Issues Found by the Review](#issues-found-by-the-review) and the [CHANGELOG](CHANGELOG.md).
 
 ### Python Bindings (PyO3) ✅
 - Created `pdbrust-python` package, published to PyPI (`pip install pdbrust`)
 - Full API: parsing, filtering, descriptors, quality, RCSB search/download
 - Numpy integration: `get_coords_array()`, `get_ca_coords_array()`
-- Multi-platform wheels: Linux, macOS, Windows (Python 3.9-3.13)
+- Multi-platform wheels: Linux, macOS, Windows (Python 3.10-3.14)
 - GitHub Actions CI/CD for automated releases
 
 ### Contact Maps / Distance Matrices ✅
@@ -267,11 +244,13 @@ After v0.8.0, changes are additive only until 1.0.
 - `structure.binding_site(ligand_name, distance)` → BindingSite with contact residues
 - `structure.ligand_interactions(ligand_name)` → LigandInteractionProfile
 - `structure.all_ligand_interactions()` → analyze all ligands in structure
-- Detection of H-bonds (≤3.5 Å), salt bridges (≤4.0 Å), hydrophobic contacts (≤4.0 Å)
+- `structure.ligand_interactions_at(chain, resid, ins_code)` → one copy of a ligand, by position
+- PLIP's criteria since the rewrite: hydrogen bonds (≤4.1 Å, >100° at the hydrogen), salt bridges (≤5.5 Å between
+  charge centres), hydrophobic contacts (≤4.0 Å), pi-stacking (≤5.5 Å), cation-pi (≤6.0 Å)
 - `ContactResidue` with min_distance and num_contacts
-- `ProteinLigandHBond` with donor/acceptor identification
-- `SaltBridge` with charge polarity information
-- `HydrophobicContact` for non-polar interactions
+- `ProteinLigandHBond` with donor/acceptor identification and angle
+- `SaltBridge` with the atoms of the two charged groups
+- `HydrophobicContact`, `PiStacking`, `PiCation`
 - Full Python bindings with all interaction types
 - Under existing `descriptors` feature flag
 
@@ -279,14 +258,15 @@ After v0.8.0, changes are additive only until 1.0.
 - Validate protein-ligand complex geometry using PoseBusters-inspired criteria
 - VDW radii-based clash detection (0.75 × sum of vdW radii threshold)
 - Grid-based volume overlap calculation (7.5% threshold, 0.8 vdW scaling)
-- Cofactor clash detection with metal coordination support
+- Cofactor clash detection (van der Waals radii for organic cofactors, covalent radii for metal ions and other
+  inorganic cofactors, as in PoseBusters)
 - CONECT record handling for covalent ligands
 - `structure.ligand_pose_quality(ligand_name)` → Option<LigandPoseReport>
 - `structure.all_ligand_pose_quality()` → Vec<LigandPoseReport>
 - `structure.get_ligand_names()` → Vec<String>
 - `LigandPoseReport` with clashes, overlap %, and pass/fail verdicts
 - `AtomClash` with severity scoring and detailed atom information
-- Van der Waals radii (Bondi/Alvarez) and covalent radii (Cordero) tables
+- Van der Waals and covalent radii for all 118 elements (RDKit's values, which PoseBusters uses)
 - Full Python bindings: `PyLigandPoseReport`, `PyAtomClash` classes
 - Under `ligand-quality` feature flag (included in `analysis`)
 
@@ -331,17 +311,31 @@ After v0.8.0, changes are additive only until 1.0.
 
 ## Future Work (after v0.8.0)
 
-### v0.9.x — Structure Completeness (additive; the fields these need are reserved in v0.8.0)
+### Data model and API (not scheduled)
+
+Planned for v0.8.0 and not done. The first group is additive; the second changes existing types.
+
+- Multi-member gzip files; `.gz` detection in `parse_structure_file`; `PdbStructure::from_file` for mmCIF as well
+  (it reads PDB format only)
+- Validate PDB IDs used as download file names; remove unused dependencies
+- Fuzzing (cargo-fuzz)
+- `ParseOptions` (lenient by default with warnings; strict mode) and error types with line numbers
+- Structure metadata (experimental methods, entities, links); Python type stubs
+- Runnable documentation examples in place of `ignore`d ones; a larger Python test suite
+- `models` as the single atom store (`atoms()` = first model); new atom fields (formal charge, segment ID);
+  residue/chain views and a shared `ResidueId`; an API consistency pass
+
+### v0.9.x — Structure Completeness (additive)
 
 Listed in dependency order.
 
 #### Spatial Index and Neighbor Queries
-- Cell-list neighbor search shared by contacts, clashes, interactions, lDDT, DSSP, and DockQ (replaces O(n²) loops)
+- The cell grid that DSSP, lDDT, DockQ and the ligand pose checks use is crate-internal (done); make it public
 - `structure.neighbors_within(point, radius)`, `structure.contacts_between(sel1, sel2, cutoff)`
 - Selection language: `within X of ...`, `around`, `byres`
 
-#### Unit Cell, Symmetry, and Biological Assemblies
-- Unit cell and space group from CRYST1 (PDB) and `_cell`/`_symmetry` (mmCIF)
+#### Symmetry and Biological Assemblies
+- Unit cell and space group are read and written (done in v0.8.0)
 - Parse and apply REMARK 350 BIOMT records (PDB) and `_pdbx_struct_assembly_gen` + `_pdbx_struct_oper_list`
   (mmCIF), including operator expressions such as `(1-60)(61-88)`
 - `structure.biological_assembly(id)` → full biological unit with deterministic chain naming
@@ -391,10 +385,11 @@ Deferred during the hardening cycle; to be re-prioritized from user feedback.
 
 ## Community Requested
 
-- [#8](https://github.com/HFooladi/pdbrust/issues/8) — Enable the RCSB feature in Linux Python wheels (scheduled:
-  switch `reqwest` to rustls)
-- [PR #16](https://github.com/HFooladi/pdbrust/pull/16) — Fix a panic on REMARK lines with no content (to be merged
-  during the maintenance phase)
+- [#8](https://github.com/HFooladi/pdbrust/issues/8) — Enable the RCSB feature in Linux Python wheels ✅ v0.7.1
+- [PR #16](https://github.com/HFooladi/pdbrust/pull/16) — Fix a panic on REMARK lines with no content ✅ v0.7.1
+- [#30](https://github.com/HFooladi/pdbrust/issues/30) — Unit cell and TER records ✅ on `main`, for v0.8.0
+- [PR #31](https://github.com/HFooladi/pdbrust/pull/31) — Security updates of rustls and webpki ✅ on `main`
+  (as [#72](https://github.com/HFooladi/pdbrust/pull/72)), for v0.8.0
 
 ---
 
