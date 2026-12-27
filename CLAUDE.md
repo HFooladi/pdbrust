@@ -726,19 +726,19 @@ Do not quote speed numbers that are not in `validation/results/`.
 
 ### Whole-archive comparison with gemmi
 
-`validation/run_archive.py` reads every PDB-format file of a local wwPDB archive copy with pdbrust and gemmi and
-compares them atom by atom (`validation/results/archive-pdb-556ddf9/archive_summary.md`):
+`validation/run_archive.py` reads every file of a local wwPDB archive copy with pdbrust and gemmi and compares
+them atom by atom (`validation/results/archive-pdb-556ddf9/archive_summary.md`,
+`validation/results/archive-mmcif-c46a326/archive_summary.md`):
 
-| Metric | Value |
-|--------|-------|
-| Files compared | 230,655 |
-| Files pdbrust or gemmi could not read | 0 |
-| Every atom and compared field equal | 230,655 (100%) |
-| Atoms compared | 2,057,302,767 |
-| Largest file | 2KU2 (1,290,100 atoms) |
+| Metric | PDB format | mmCIF (`--format mmcif`) |
+|--------|-------|-------|
+| Files compared | 230,655 | 264,761 |
+| Files pdbrust or gemmi could not read | 0 | 0 |
+| Every atom and compared field equal | 230,655 (100%) | 264,761 (100%) |
+| Atoms compared | 2,057,302,767 | 3,212,894,628 |
+| Largest file | 2KU2 (1,290,100 atoms) | 36ZA (11,167,649 atoms) |
 
-PDB format only. mmCIF is compared with gemmi on the 2,000-entry sample (`run_parser.py`, `run_cif.py`), not on
-the whole archive.
+mmCIF files are read with author identifiers (the default) and compared with gemmi's author identifiers.
 
 ## Python Bindings
 
