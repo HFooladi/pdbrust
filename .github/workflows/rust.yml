@@ -146,6 +146,12 @@ jobs:
           python -m pip install pytest gemmi==0.7.5
           python -m pytest pdbrust-python/tests -q
 
+      # The comparison of validation/run_parser.py and run_archive.py, on the
+      # structure files kept in the repository: every atom and every compared
+      # field must equal what gemmi reads.
+      - name: Compare the parser with gemmi
+        run: python -m pytest validation/test_parser_subset.py -q
+
   coverage:
     name: Code coverage
     runs-on: ubuntu-latest

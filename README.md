@@ -724,6 +724,11 @@ Or in text format:
 
 > Fooladi, H. (2026). PDBRust: A High-Performance Rust Library for PDB/mmCIF Parsing and Analysis. Zenodo. https://doi.org/10.5281/zenodo.18232203
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report a bug, set up a development environment and what a pull
+request needs, and the [Code of Conduct](CODE_OF_CONDUCT.md). Upgrading from 0.7 to 0.8: [MIGRATION.md](MIGRATION.md).
+
 ## License
 
 MIT

@@ -9,6 +9,7 @@ README, the documentation or a publication should come from a file under `result
 |-----------|-----------|--------|--------|
 | Parser (PDB and mmCIF) | gemmi | `run_parser.py` | available |
 | Parser, every PDB-format or mmCIF file of an archive copy | gemmi | `run_archive.py` | available |
+| Parser, the structure files kept in the repository (runs in CI) | gemmi | `test_parser_subset.py` | available |
 | PDB file vs mmCIF file of the same entry (SEQRES, disulfides) | pdbrust itself | `run_consistency.py` | available |
 | Primary conformer (alternate locations) | second implementation on gemmi | `run_conformers.py` | available |
 | Analyses with and without the extra conformers | pdbrust itself | `run_altloc_effect.py` | available |

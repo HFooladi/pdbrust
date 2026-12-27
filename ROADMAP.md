@@ -107,10 +107,12 @@ job), committed `Cargo.lock`, switched `reqwest` to rustls (fixes #8), and merge
 
 #### Left before v0.8.0
 
-- `MIGRATION.md`, collected from the "what changes for you" notes in the CHANGELOG
-- A CI job that runs a small part of the validation harness, so that agreement with the reference tools cannot
-  regress unnoticed
-- `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`
+- ✅ [`MIGRATION.md`](MIGRATION.md), collected from the "what changes for you" notes in the CHANGELOG
+- ✅ CI compares the parser with gemmi on the structure files kept in the repository
+  (`validation/test_parser_subset.py`). The Rust tests hold secondary structure and DockQ to stored values from
+  mkdssp and DockQ v2; the comparisons on thousands of entries are run by hand
+- ✅ [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
+- ✅ Dependencies in `Cargo.lock` updated for the open security advisories
 - Version numbers, CHANGELOG date, tag; crates.io, PyPI, GitHub release and Zenodo DOI
 
 **v0.9.x — Structure completeness (additive):** see [Future Work](#future-work-after-v080).
