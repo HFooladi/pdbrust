@@ -1,18 +1,19 @@
 # PDBRust Roadmap
 
-Development plan for PDBRust. Last updated: 2026-12-27.
+Development plan for PDBRust. Last updated: 2026-12-28.
 
-## Current Focus: Releasing v0.8.0
+## Current Focus: v0.8.0 is released
 
 Through v0.7.0 PDBRust gained a broad feature set. A code review in September 2026 found issues that could make
 results silently wrong on real-world files, so the cycle since then has made the existing features **correct,
-robust, and validated against reference tools** before adding new ones. That work is merged on `main` and is not
-yet released; what remains is listed under [Left before v0.8.0](#left-before-v080).
+robust, and validated against reference tools** before adding new ones. That work was released as v0.8.0 on
+2026-12-28 (crates.io, PyPI, GitHub, Zenodo). Next come the additive items under
+[Future Work](#future-work-after-v080).
 
 The plan had a non-breaking v0.7.2 before the breaking v0.8.0. Reading mmCIF files with author identifiers and the
 rewrite of the interaction analysis are breaking changes that could not wait, so there is no v0.7.2: everything
-since v0.7.1 is released as v0.8.0. What each breaking change means for existing code is in the
-[CHANGELOG](CHANGELOG.md).
+since v0.7.1 was released as v0.8.0. What each breaking change means for existing code is in
+[MIGRATION.md](MIGRATION.md) and the [CHANGELOG](CHANGELOG.md).
 
 ### Issues Found by the Review
 
@@ -20,22 +21,22 @@ since v0.7.1 is released as v0.8.0. What each breaking change means for existing
 |------|-------|--------|
 | PDB parser | SSBOND symmetry operators misread (`1555` → `15`); panics on some short HEADER/TITLE/REMARK lines; non-numeric REMARKs (e.g. GROMACS output) abort parsing | ✅ Fixed in v0.7.1 |
 | Writers | mmCIF writer does not quote values (a blank chain ID corrupts columns); PDB writer column-alignment issues | ✅ Fixed in v0.7.1 |
-| Writers | The PDB writer wrote no TER records; CRYST1 and `_cell` were dropped | ✅ Fixed on `main` |
+| Writers | The PDB writer wrote no TER records; CRYST1 and `_cell` were dropped | ✅ Fixed in v0.8.0 |
 | mmCIF parser | Single-value items after the first `loop_` are dropped (title, resolution, cell missing); no multi-line `;` text fields | ✅ Fixed in v0.7.1 |
-| mmCIF parser | Single-quoted values in loop rows are split at spaces; `pdbx_PDB_model_num` ignored; disulfides in `_struct_conn` not read; SEQRES for one copy of a chain only | ✅ Fixed on `main` (the reader follows the CIF syntax) |
-| mmCIF IDs | Chain/residue IDs come from `label_*` fields, so they differ from the same entry in PDB format | ✅ Fixed on `main`: author IDs by default, label IDs with `MmcifIds::Label` (breaking) |
-| Multi-model files | Analyses run on all NMR models combined | ✅ Fixed on `main` for secondary structure and backbone hydrogen bonds (first model) |
+| mmCIF parser | Single-quoted values in loop rows are split at spaces; `pdbx_PDB_model_num` ignored; disulfides in `_struct_conn` not read; SEQRES for one copy of a chain only | ✅ Fixed in v0.8.0 (the reader follows the CIF syntax) |
+| mmCIF IDs | Chain/residue IDs come from `label_*` fields, so they differ from the same entry in PDB format | ✅ Fixed in v0.8.0: author IDs by default, label IDs with `MmcifIds::Label` (breaking) |
+| Multi-model files | Analyses run on all NMR models combined | ✅ Fixed in v0.8.0 for secondary structure and backbone hydrogen bonds (first model) |
 | Multi-model files | Atoms are stored twice (`atoms` and `models`) | Open, see [After v0.8.0](#data-model-and-api-not-scheduled) |
-| Selections | `AtomSelection::CaOnly` also matches calcium ions; `Backbone` matches water oxygens | ✅ Fixed on `main` (`Atom::is_alpha_carbon()`) |
-| DSSP | Diverges from mkdssp: virtual-H placement, β-bridge patterns, helix-start rule, PPII dihedral sign | ✅ Fixed on `main` |
-| DockQ | LRMSD matches atoms by index; interfaces that fail are skipped instead of scored | ✅ Fixed on `main` |
-| lDDT | Index-based atom matching; same-residue pairs included; no symmetric-atom handling | ✅ Fixed on `main` |
+| Selections | `AtomSelection::CaOnly` also matches calcium ions; `Backbone` matches water oxygens | ✅ Fixed in v0.8.0 (`Atom::is_alpha_carbon()`) |
+| DSSP | Diverges from mkdssp: virtual-H placement, β-bridge patterns, helix-start rule, PPII dihedral sign | ✅ Fixed in v0.8.0 |
+| DockQ | LRMSD matches atoms by index; interfaces that fail are skipped instead of scored | ✅ Fixed in v0.8.0 |
+| lDDT | Index-based atom matching; same-residue pairs included; no symmetric-atom handling | ✅ Fixed in v0.8.0 |
 | Python wheels | Linux wheels are built without the RCSB feature ([#8](https://github.com/HFooladi/pdbrust/issues/8)) | ✅ Fixed in v0.7.1 (switch to rustls) |
-| Alternate locations | The parser keeps every altloc, so both conformers are present at once and contacts through altloc pairs are counted twice | ✅ Fixed on `main`: parsing still keeps every alternate location; analyses and residue-level descriptors use `primary_conformer()` |
-| Interactions | Salt bridges without a check for opposite charges, the same atom pair reported as hydrogen bond and salt bridge, no angle criteria, atoms typed by name alone (see below) | ✅ Fixed on `main`: rewritten on PLIP's criteria (breaking) |
-| Radii | `ligand_quality::is_metal` covers 14 elements, so cisplatin adducts and molybdopterin sites lose their coordination silently | ✅ Fixed on `main`: every metallic element; radii are RDKit's |
-| Parallelism | "Parallel processing" was advertised, but no code used `rayon` | ✅ Fixed on `main`: `pdbrust::parallel` |
-| Speed and coverage claims | "40-260x faster" came from a comparison with one small Python package; "100% of the PDB" meant that no file returned an error | ✅ Replaced on `main` by measured comparisons (see below) |
+| Alternate locations | The parser keeps every altloc, so both conformers are present at once and contacts through altloc pairs are counted twice | ✅ Fixed in v0.8.0: parsing still keeps every alternate location; analyses and residue-level descriptors use `primary_conformer()` |
+| Interactions | Salt bridges without a check for opposite charges, the same atom pair reported as hydrogen bond and salt bridge, no angle criteria, atoms typed by name alone (see below) | ✅ Fixed in v0.8.0: rewritten on PLIP's criteria (breaking) |
+| Radii | `ligand_quality::is_metal` covers 14 elements, so cisplatin adducts and molybdopterin sites lose their coordination silently | ✅ Fixed in v0.8.0: every metallic element; radii are RDKit's |
+| Parallelism | "Parallel processing" was advertised, but no code used `rayon` | ✅ Fixed in v0.8.0: `pdbrust::parallel` |
+| Speed and coverage claims | "40-260x faster" came from a comparison with one small Python package; "100% of the PDB" meant that no file returned an error | ✅ Replaced in v0.8.0 by measured comparisons (see below) |
 
 ### Interaction detection: what was wrong (found 2026-09-21) and what replaced it
 
@@ -64,7 +65,7 @@ prediction, water bridges, halogen bonds, metal coordination.
 Every comparison is a script in [`validation/`](validation/README.md); its output is committed under
 `validation/results/`.
 
-| Component | Reference | Target | Result on `main` |
+| Component | Reference | Target | Result in v0.8.0 |
 |-----------|-----------|--------|------------------|
 | Parser, PDB format | gemmi 0.7.5 | 100% agreement | Every atom and compared field equal in all 230,655 files of the archive (2,057,302,767 atoms) |
 | Parser, mmCIF | gemmi 0.7.5 | 100% agreement | Every atom and compared field equal in all 264,761 files of the archive (3,212,894,628 atoms); every value of every CIF table equal on 2,000 entries |
@@ -91,7 +92,7 @@ job), committed `Cargo.lock`, switched `reqwest` to rustls (fixes #8), and merge
 - No-panic property tests and PDB/mmCIF round-trip tests; first Python test suite; Python 3.14 wheels (3.9 dropped)
 - Ships the unreleased molecular inventory
 
-**v0.8.0 — Correctness release (breaking) — merged on `main`, not yet released**
+**v0.8.0 — Correctness release (breaking) ✅ released 2026-12-28**
 - mmCIF: a reader that follows the CIF syntax (quoting, text fields, continuation lines); author identifiers by
   default; models, disulfide bonds and SEQRES for every chain; 2 to 3 times faster with a quarter of the memory
 - A `validation/` harness with comparisons against gemmi, mkdssp, OpenStructure, DockQ v2, PoseBusters and PLIP
@@ -105,15 +106,11 @@ job), committed `Cargo.lock`, switched `reqwest` to rustls (fixes #8), and merge
   faster writing, with results unchanged
 - Security updates of the TLS stack used for RCSB downloads
 
-#### Left before v0.8.0
-
-- ✅ [`MIGRATION.md`](MIGRATION.md), collected from the "what changes for you" notes in the CHANGELOG
-- ✅ CI compares the parser with gemmi on the structure files kept in the repository
+- [`MIGRATION.md`](MIGRATION.md), [`CONTRIBUTING.md`](CONTRIBUTING.md) and
+  [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
+- CI compares the parser with gemmi on the structure files kept in the repository
   (`validation/test_parser_subset.py`). The Rust tests hold secondary structure and DockQ to stored values from
   mkdssp and DockQ v2; the comparisons on thousands of entries are run by hand
-- ✅ [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
-- ✅ Dependencies in `Cargo.lock` updated for the open security advisories
-- Version numbers, CHANGELOG date, tag; crates.io, PyPI, GitHub release and Zenodo DOI
 
 **v0.9.x — Structure completeness (additive):** see [Future Work](#future-work-after-v080).
 
@@ -389,9 +386,9 @@ Deferred during the hardening cycle; to be re-prioritized from user feedback.
 
 - [#8](https://github.com/HFooladi/pdbrust/issues/8) — Enable the RCSB feature in Linux Python wheels ✅ v0.7.1
 - [PR #16](https://github.com/HFooladi/pdbrust/pull/16) — Fix a panic on REMARK lines with no content ✅ v0.7.1
-- [#30](https://github.com/HFooladi/pdbrust/issues/30) — Unit cell and TER records ✅ on `main`, for v0.8.0
-- [PR #31](https://github.com/HFooladi/pdbrust/pull/31) — Security updates of rustls and webpki ✅ on `main`
-  (as [#72](https://github.com/HFooladi/pdbrust/pull/72)), for v0.8.0
+- [#30](https://github.com/HFooladi/pdbrust/issues/30) — Unit cell and TER records ✅ v0.8.0
+- [PR #31](https://github.com/HFooladi/pdbrust/pull/31) — Security updates of rustls and webpki ✅ v0.8.0
+  (as [#72](https://github.com/HFooladi/pdbrust/pull/72))
 
 ---
 
