@@ -31,6 +31,6 @@ keywords:
   - molecular-structure
   - protein-structure
 license: MIT
-version: 0.7.1
+version: 0.8.0
 doi: "10.5281/zenodo.18232203"
-date-released: "2026-09-16"
+date-released: "2026-12-28"

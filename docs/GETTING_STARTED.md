@@ -8,7 +8,7 @@ Add PDBRust to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-pdbrust = "0.7"
+pdbrust = "0.8"
 ```
 
 ### Choosing Features
@@ -17,16 +17,16 @@ PDBRust uses feature flags to keep the core library lightweight. Enable only wha
 
 ```toml
 # Minimal: just parsing
-pdbrust = "0.7"
+pdbrust = "0.8"
 
 # Common setup: parsing + filtering + analysis
-pdbrust = { version = "0.7", features = ["filter", "descriptors", "quality"] }
+pdbrust = { version = "0.8", features = ["filter", "descriptors", "quality"] }
 
 # Full analysis suite
-pdbrust = { version = "0.7", features = ["analysis"] }
+pdbrust = { version = "0.8", features = ["analysis"] }
 
 # Everything including RCSB download
-pdbrust = { version = "0.7", features = ["full"] }
+pdbrust = { version = "0.8", features = ["full"] }
 ```
 
 ### Which Features Do I Need?
@@ -456,7 +456,7 @@ let ca_count = structure.atoms.iter()
 Make sure you've enabled the required feature in `Cargo.toml`:
 
 ```toml
-pdbrust = { version = "0.7", features = ["filter", "descriptors"] }
+pdbrust = { version = "0.8", features = ["filter", "descriptors"] }
 ```
 
 ### Network errors with RCSB

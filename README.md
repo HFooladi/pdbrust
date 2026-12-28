@@ -25,14 +25,14 @@ pip install pdbrust
 
 ```toml
 [dependencies]
-pdbrust = "0.7"
+pdbrust = "0.8"
 ```
 
 With optional features:
 
 ```toml
 [dependencies]
-pdbrust = { version = "0.7", features = ["filter", "descriptors", "rcsb", "gzip"] }
+pdbrust = { version = "0.8", features = ["filter", "descriptors", "rcsb", "gzip"] }
 ```
 
 ### From Source
@@ -716,7 +716,7 @@ If you use PDBRust in your research, please cite it using the metadata in our [C
   publisher = {Zenodo},
   doi = {10.5281/zenodo.18232203},
   url = {https://doi.org/10.5281/zenodo.18232203},
-  version = {0.7.1}
+  version = {0.8.0}
 }
 ```
 
